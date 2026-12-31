@@ -165,6 +165,12 @@ export class CityView {
   private readonly shadowUp = new THREE.Vector3();
   private readonly gradePass = makeGradePass();
   private readonly fill: THREE.HemisphereLight;
+  /**
+   * The player's headlights, as a real light (#585). The only one besides the
+   * sun: the beam decal lights a flat road and nothing standing on it, and
+   * what a driver needs to see at night is the wall, the tree and the car.
+   */
+  private readonly headlights = new THREE.SpotLight('#fff0d0', 0, 95 * M, 0.5, 0.85, 0);
   /** The hour the lights were last set to, so they are not rebuilt per frame. */
   private litAt = -1;
   /**
@@ -334,6 +340,8 @@ export class CityView {
     // actually does to a wall.
     this.fill = new THREE.HemisphereLight('#dcefff', '#a2937c', 1.4);
     this.scene.add(this.fill);
+
+    this.scene.add(this.headlights, this.headlights.target);
 
     this.skyDome = this.sky();
     this.scene.add(this.skyDome);
@@ -778,6 +786,8 @@ export class CityView {
     if (level === this.level) return;
     this.level = level;
     const spec = (this.spec = QUALITY[level]);
+    // `low` keeps the beam decal: a light is paid for on every pixel.
+    this.headlights.visible = level !== 'low';
     this.fogFar = spec.fogFar * M;
 
     const shadow = this.sun.shadow;
@@ -1213,6 +1223,12 @@ export class CityView {
     // it is reverse or a burnout, and a reversing car does not show red.
     setBrakeLights(this.car, input.down && !input.up && world.speed > 1);
     this.setCarNight(this.car, this.lamps);
+    // Off by strength and not by `visible`, which would compile every shader
+    // again at dusk. No decay: `distance` alone ends it.
+    const nose = { x: Math.sin(world.heading), z: Math.cos(world.heading) };
+    this.headlights.intensity = 1.9 * this.lamps;
+    this.headlights.position.set(world.x + nose.x * 2 * M, world.y + 1.3 * M, world.z + nose.z * 2 * M);
+    this.headlights.target.position.set(world.x + nose.x * 40 * M, world.y, world.z + nose.z * 40 * M);
 
     // The gate stands at the next checkpoint, so the route is something you
     // drive at rather than something you read off the minimap (#70).

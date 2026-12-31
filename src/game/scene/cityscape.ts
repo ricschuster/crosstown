@@ -26,6 +26,7 @@ import {
 } from '../constants';
 import { BoxBuildings, type BuildingProvider } from './buildings';
 import { StreetFurniture } from './furniture';
+import { setGlassNight } from './nightglass';
 import { LampWires } from './wires';
 import { Roadside } from './roadside';
 import { CityCollectibles } from './collectibles';
@@ -382,6 +383,13 @@ export class Cityscape {
 
   /** How high a road's tarmac is drawn on its centre line, `along` from its first end. */
   private tarmacAt(city: City, road: CityRoad, along: number): number {
+    // A deck or a tunnel runs between its nodes and not over the land: painted
+    // at the land's height, the freeway's centre line lay in the grass under it
+    // and hung in the air inside a tunnel.
+    if (road.class === 'interstate' || road.class === 'ramp') {
+      const from = city.nodes[road.a].y;
+      return from + (city.nodes[road.b].y - from) * (along / Math.max(1, road.length));
+    }
     const pieces = this.piecesOf(city, road);
     const f = Math.max(0, Math.min(pieces.length - 1e-9, (along / Math.max(1, road.length)) * pieces.length));
     const piece = pieces[Math.floor(f)];
@@ -455,16 +463,17 @@ export class Cityscape {
    */
   setNight(amount: number): void {
     const lit = Math.max(0, Math.min(1, amount));
+    setGlassNight(lit);
     this.group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       const material = mesh.material as THREE.MeshLambertMaterial | undefined;
       if (!material) return;
       // The lamp pools are a decal and have no emissive: they fade in.
       if (mesh.name === 'lamp-glow') {
-        // Half strength at full night. At one the pools read as white blobs on
+        // Little over half strength at full night. At one the pools read as white blobs on
         // the pavement rather than as a lit road, which is the same mistake
         // the windows made.
-        material.opacity = lit * 0.5;
+        material.opacity = lit * 0.6;
         mesh.visible = lit > 0.02;
         return;
       }
@@ -870,6 +879,9 @@ export class Cityscape {
     if (decks.length === 0) return [];
 
     const deckGeometry = new THREE.BoxGeometry(1, 1, 1);
+    // The top face is the road, as on a bridge. Centred on it, the deck stood
+    // half a metre proud and hid every car's wheels, shadow and headlights.
+    deckGeometry.translate(0, -0.5, 0);
     const deckMaterial = new THREE.MeshLambertMaterial({ color: '#5a6068' });
     this.owned.push(deckGeometry, deckMaterial);
 
@@ -908,7 +920,7 @@ export class Cityscape {
       scale.set(road.width, DECK_THICKNESS, Math.hypot(run, rise));
       position.set(
         (a.pos.x + b.pos.x) / 2,
-        (a.y + b.y) / 2,
+        (a.y + b.y) / 2 + ROAD_LIFT,
         (a.pos.z + b.pos.z) / 2,
       );
       matrix.compose(position, quaternion, scale);
