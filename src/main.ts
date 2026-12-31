@@ -1,6 +1,7 @@
 import './style.css';
 import { WIDTH, HEIGHT } from './game/constants';
 import { showFailure } from './failure';
+import { Loading, painted } from './loading';
 
 const found = document.getElementById('game');
 if (!(found instanceof HTMLCanvasElement)) {
@@ -27,6 +28,7 @@ canvas.height = HEIGHT;
  * layer and as the surface the touch controls are hit-tested against (#89).
  */
 async function boot(stage: HTMLElement): Promise<void> {
+  const loading = new Loading(stage);
   const params = new URLSearchParams(location.search);
   const free = params.get('renderer') === 'city';
 
@@ -37,19 +39,30 @@ async function boot(stage: HTMLElement): Promise<void> {
     return;
   }
 
-
-  const [{ CityView }, { kestrelBay }, { parseLook }] = await Promise.all([
+  // The city is data in a built game and generated in dev (ADR-0014). Asked for
+  // together with the code, so neither waits for the other.
+  const shipped = document.querySelector<HTMLLinkElement>('link#city');
+  loading.say('Fetching the city', 0);
+  const [{ CityView }, city, { parseLook }] = await Promise.all([
     import('./game/scene/cityview'),
-    import('./game/city/index'),
+    import('./game/city/index').then(({ kestrelBay, loadKestrelBay }) =>
+      shipped
+        ? loadKestrelBay(shipped.href, Number(shipped.dataset.size), (share) => loading.say('Fetching the city', share * FETCHED))
+        : kestrelBay(),
+    ),
     import('./game/scene/look'),
   ]);
+
+  // Building the scene holds the page still, so the words have to be on
+  // screen before it starts.
+  loading.say('Building the streets', FETCHED);
+  await painted();
 
   const gl = document.createElement('canvas');
   gl.id = 'game3d';
   stage.insertBefore(gl, canvas);
   canvas.style.background = 'transparent';
 
-  const city = kestrelBay();
   const view = new CityView(gl, city, parseLook(params.get('look')));
   view.onCrash = (error) => showFailure(stage, 'crash', error);
   gl.addEventListener('webglcontextlost', () => {
@@ -138,9 +151,17 @@ async function boot(stage: HTMLElement): Promise<void> {
   // Leaving fullscreen does not always fire `resize` on its own.
   document.addEventListener('fullscreenchange', fit);
 
+  loading.say('Turning the lights on', BUILT);
+  await painted();
   view.start();
-  stage.querySelector('.loading')?.remove();
+  // The first frame is the slow one, and it is drawn before this comes back.
+  await painted();
+  loading.done();
 }
+
+/** How far along the bar each part ends: roughly its share of the wait. */
+const FETCHED = 0.6;
+const BUILT = 0.85;
 
 /**
  * Register the service worker (#98).

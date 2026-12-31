@@ -87,6 +87,9 @@ paragraph there and a line here, in the same PR.
 - **The city is data**, and `city/` never imports three.js (the provider seam,
   #84). `city/generate.ts` is a pure function of the seed with no
   `Math.random`; `CITY_SEED` is content. Physics is a fixed `STEP = 1/60`.
+- **The build generates the city, players do not** (ADR-0014) -
+  `city/pack.ts`; `City` stays plain data, with no comparing its parts by
+  identity.
 - **Look at what you changed** with `npm run city` and `npm run cityshot`.
   Every real bug in the city so far was found from a picture while the tests
   passed. Tune feel in `constants.ts` first.

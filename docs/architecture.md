@@ -25,6 +25,12 @@ against it, bridges are few on purpose because they are the pursuit
 chokepoints, and generation ends by proving the city is drivable and bridging
 until it is.
 
+**The game people download does not generate it** (ADR-0014). `npm run build`
+does, once, and ships the result through `city/pack.ts`; `kestrelBay()` hands
+out whichever there is. So `City` has to stay plain data - no classes, no NaN,
+no comparing two parts of it by identity - and the city's modules must only
+define things, because the build drops the ones nothing in the game uses.
+
 **A crossing is chosen for where it is, not for how cheap it is** (issue
 #247, ADR-0005 rule 2). Bridges are the pursuit chokepoints, and "few" is
 about distance-to-one, not count. `chooseBridges` in `city/generate.ts` has
