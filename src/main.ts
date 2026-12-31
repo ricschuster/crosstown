@@ -58,6 +58,8 @@ async function boot(): Promise<void> {
     // controls are drawn, and hit-testing has to happen in the same
     // coordinates as the drawing (#89).
     view.drive(world, hud, canvas);
+    // Not in dev: a tool's screenshot must not depend on how busy the machine is.
+    if (!import.meta.env.DEV) view.setQuality('auto');
     // A handle on the running sim, so the screenshot tools can set up a shot
     // that would otherwise have to be driven into by luck - a takedown, a
     // roadblock, a wreck. Dev only: this is scaffolding for looking at

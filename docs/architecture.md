@@ -344,6 +344,12 @@ anything is compiled, so the city keeps the response its colours were chosen
 under; the sky's reflection is the environment map's job. It patches a
 three.js shader chunk, so its test is what a version bump has to pass.
 
+**Quality is a table, and `high` is the look** (alpha, E). `scene/quality.ts`
+holds what each level may spend and `CityView.setQuality` changes it live. A
+new effect is judged at `high` first, then given a place in the table. City-wide
+instanced props go through `scene/instanceculler.ts`, which owns their `count`
+and `castShadow`. Numbers are in `docs/research/quality-levels.md`.
+
 **The radio watches; it is not told** (issue #76). `radio.ts`'s doc comment
 has the reasoning for watching the pursuit rather than being told about it.
 The lines are a table because they are content: the tone of a pursuit is in
