@@ -230,6 +230,13 @@ export const BANNER_QUEUE = 3;
  * 140 m) and loses #3 (by 33 m), #2 and the boss. One rank is about 175 m
  * here. (0.483 before the Crest Kicker went on the rim's line (#323): taken
  * flat out it saves the expert a second and a half, and #3 fell to it.)
+ *
+ * **Refitted for the alpha (2026-12-30), 48.6% for #10 to 59% for the boss,**
+ * against whole races: a solid field that leaves the line from rest, police
+ * out, and the car a player would own by then (`npm run racebench`). The aim is
+ * a race an expert wins in one to three goes at every rank, nearly always at
+ * the bottom and about half the time at the top, and an advanced driver
+ * can win from the start. The figures above are pace on a clear road.
  * This is fitted to one circuit without traffic. When the map has street
  * circuits again, measure first: traffic is thinner than it was (#348), so
  * the old quarter-of-top-speed figure will not come back either.
@@ -264,7 +271,7 @@ export const BANNER_QUEUE = 3;
  * empty road the same policy is worth eight points. Nitrous is a free-roam
  * mechanic that a race cannot use, which is #204.
  */
-export const RIVAL_BASE_SPEED_FRAC = 0.495;
+export const RIVAL_BASE_SPEED_FRAC = 0.467;
 /**
  * Extra rival pace at difficulty 1 (#48, #105, #204).
  *
@@ -285,7 +292,7 @@ export const RIVAL_BASE_SPEED_FRAC = 0.495;
  * against an expert whose own laps move by two or three depending on what the
  * traffic does.
  */
-export const RIVAL_DIFF_SPEED_FRAC = 0.14;
+export const RIVAL_DIFF_SPEED_FRAC = 0.125;
 
 /* ------------------------------------------------------------------ */
 /* Kestrel Bay (ADR-0004). The city is generated, so these are the map. */
@@ -2840,11 +2847,30 @@ export const CLAIM_HEAT = 0.45;
  * Called `RACE_CHASE_DELAY` after the lights, at a heat level that rises with
  * the rival: `RACE_CHASE_LEVEL` for the bottom of the ladder, plus
  * `RACE_CHASE_LEVEL_PER_DIFFICULTY` times their difficulty, so #10 opens at
- * level 2 and the boss at 4.
+ * level 2 and the boss at 4. It stays there until the finish
+ * (`CityPolice.heatCeiling`): the rival sets the level, not the length of the
+ * race.
  */
 export const RACE_CHASE_DELAY = 2;
 export const RACE_CHASE_LEVEL = 1.7;
 export const RACE_CHASE_LEVEL_PER_DIFFICULTY = 2.3;
+/**
+ * The most a chasing unit does in a ladder race once it is within
+ * `RACE_CHASE_RANGE` of you, as a fraction of `REFERENCE_TOP_SPEED`. ADR-0011
+ * let the police into races on the promise that they cannot catch a car at
+ * race pace, and they could: a cruiser is good for 0.84 of your top speed and
+ * a race is run at about 0.6, bends included. `npm run racebench` had an expert
+ * winning 2 races in 8 or fewer at eight of ten ranks with the police out, and
+ * 5 or more at nine of ten without.
+ * So a clean car pulls away and a car that stops is caught.
+ *
+ * Only close up. Held to it at any distance they never arrived: a race was
+ * chased for a tenth of its length and met no roadblocks. Further back they
+ * come on at full pace, and it is chased for a third to a half of it.
+ * Roadblocks and Enforcers are as they were.
+ */
+export const RACE_CHASE_PACE = 0.55;
+export const RACE_CHASE_RANGE = m(100);
 /** Seconds the result holds before control comes back. */
 export const CLAIM_RESULT_HOLD = 5;
 /** Rep for taking one. It is the biggest single payment in the game. */
