@@ -119,6 +119,7 @@ import {
   RACE_CHASE_DELAY,
   RACE_CHASE_LEVEL,
   RACE_CHASE_LEVEL_PER_DIFFICULTY,
+  RACE_CHASE_PACE,
   BREAKER_RANGE,
   BREAKER_MIN_SPEED,
   BREAKER_SPEED_KEPT,
@@ -1423,6 +1424,8 @@ export class CityWorld {
       if (this.raceChase < 0) this.callRaceChase();
     }
     if (this.withPolice && (this.race.state === 'idle' || this.chasedRace)) {
+      this.police.heatCeiling = this.race.state === 'racing' ? this.raceHeat : 1;
+      this.police.paceLimit = this.race.state === 'racing' ? REFERENCE_TOP_SPEED * RACE_CHASE_PACE : Infinity;
       // What the pursuit has paid so far is what it has to lose (#178).
       // Recorded on the step it opens, before anything is earned in it.
       const wanted = this.police.state !== 'clear';
@@ -1524,6 +1527,10 @@ export class CityWorld {
     this.z = route.start.z;
     this.police.reset();
     this.escapedFlash = 0;
+    // Whatever the last go cost, this one starts in a car that drives as it
+    // should: down to the marks that are only cosmetic (#95). Otherwise a race
+    // lost is a slower car on the next grid, and losing makes you lose.
+    if (ladder) this.damage = Math.min(this.damage, DAMAGE_FREE);
     // A ladder race brings the police (#349); a speed run is a question about
     // your own lap and stays yours.
     // An ordinary race is only chased if somebody sees it (#419).
@@ -1545,10 +1552,18 @@ export class CityWorld {
 
   /** Call the chase a ladder race brings, at a level that rises with the rival. */
   private callRaceChase(): void {
+    this.police.call(this, 'racing');
+    this.police.heat = Math.max(this.police.heat, this.raceHeat);
+  }
+
+  /**
+   * The heat a ladder race is run at: the middle of the level its rival calls,
+   * and the most a pursuit climbs to on its own before the finish.
+   */
+  private get raceHeat(): number {
     const difficulty = this.race.challenger?.difficulty ?? 0;
     const level = Math.round(RACE_CHASE_LEVEL + RACE_CHASE_LEVEL_PER_DIFFICULTY * difficulty);
-    this.police.call(this, 'racing');
-    this.police.heat = Math.max(this.police.heat, (level - 0.5) / HEAT_LEVEL_COUNT);
+    return (level - 0.5) / HEAT_LEVEL_COUNT;
   }
 
   /**

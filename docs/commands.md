@@ -54,6 +54,9 @@ Driving and pursuit:
 - `npm run chase` - report: the second half of a ladder fight on its own, ten
   rivals many times over: attempts each car took, and why the rest got away.
   A minute, where `ladder` takes ten; `--trace --rank 4` prints one by the second
+- `npm run racebench` - report: the first half of a ladder fight on its own, ten
+  rivals many times over, with the police and a solid field: how often a driver
+  wins at each rung. `--skill 0.6`, `--rank 4`, `--nopolice`, `--trace`
 - `npm run ladder` - report: one new save played from nothing up the ladder,
   driving to every start line, race, chase and repair; says where it stops and
   exits non-zero if that is short of the tenth rival. Several minutes; the
