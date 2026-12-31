@@ -176,6 +176,8 @@ paragraph there and a line here, in the same PR.
 - The ladder ends once, with a card the save remembers was read - `finale.ts`
 - A race is checkpoints for you and a distance for the field (#70-#72) -
   `CityRace`, `city/routes.ts`
+- A race lost is offered again on confirm, and a field that is home starts a
+  clock rather than ending it - `CityWorld.canRetry`, `CityRace.lastCall`
 - A car is a set of multipliers (#67, #434) - `cars.ts`,
   `docs/research/car-roster.md`
 - Parts are progress; a profile is content (#68) - `mods.ts`, `garage.ts`

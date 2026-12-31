@@ -149,9 +149,11 @@ export class CameraDirector {
     // pre-race of a ladder race in the reference.
     const race = world.race;
     const countdown = race?.state === 'countdown';
-    if (countdown && !this.wasCountdown && !this.calm && race.route?.kind === 'circuit') {
+    if (countdown && !this.wasCountdown && !this.calm && race.route?.kind === 'circuit' && !race.again) {
       this.fly(race.route.points);
     }
+    // Back on the grid from wherever the race was lost: a cut, not a flight there.
+    if (countdown && !this.wasCountdown && race.again) this.started = false;
     this.wasCountdown = countdown;
 
     if (this.mode === 'flyover' && this.elapsed > FLYOVER_TIME + FLYOVER_SETTLE) this.mode = 'chase';

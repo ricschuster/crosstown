@@ -62,6 +62,10 @@ import {
   BUST_TIME,
   AMBUSH_RANGE,
   AMBUSH_REP,
+  AMBUSH_REST,
+  AMBUSH_OPEN_LEVEL,
+  FINISH_EASE_SPEED,
+  RACE_RETRY_TIME,
   AMBUSH_RING,
   DAMAGE_FREE,
   DAMAGE_SPEED_LOSS,
@@ -2415,6 +2419,7 @@ describe('starting an event with a burnout (#360)', () => {
     const world = new CityWorld(undefined, { traffic: false });
     const spot = world.city.ambushes[2];
     world.rep.total = AMBUSH_REP;
+    world.beaten = 1;
     world.x = spot.at.x;
     world.z = spot.at.z;
     world.speed = 0;
@@ -2650,6 +2655,7 @@ describe('ambushes', () => {
   function atATrap(world: CityWorld) {
     const spot = world.city.ambushes[2];
     world.rep.total = AMBUSH_REP;
+    world.beaten = 1;
     world.x = spot.at.x;
     world.z = spot.at.z;
     world.y = 0;
@@ -2686,6 +2692,7 @@ describe('ambushes', () => {
   it('is not offered, listed or sprung before a first bit of Rep', () => {
     const world = new CityWorld(undefined, { traffic: false });
     const spot = atATrap(world);
+    world.beaten = 0;
     world.rep.total = AMBUSH_REP - 1;
     expect(world.atAmbush).toBeNull();
     expect(world.openAmbushes).toHaveLength(0);
@@ -2694,8 +2701,28 @@ describe('ambushes', () => {
     expect(world.ambush.state).toBe('idle');
     expect(world.police.level).toBeLessThan(spot.level);
 
+    // One race won: the cool ones. The hot ones wait for a first rival.
     world.rep.total = AMBUSH_REP;
+    expect(world.openAmbushes.length).toBeGreaterThan(0);
+    expect(world.openAmbushes.every((s) => s.level <= AMBUSH_OPEN_LEVEL)).toBe(true);
+    world.beaten = 1;
     expect(world.openAmbushes).toHaveLength(world.city.ambushes.length);
+    expect(world.atAmbush).toBe(spot);
+  });
+
+  it('is not offered straight after an event', () => {
+    const world = new CityWorld(undefined, { traffic: false, police: false });
+    const spot = atATrap(world);
+    world.race.begin(world.city.routes[0], RIVALS[0], false);
+    world.race.state = 'finished';
+    world.race.won = true;
+    world.race.resultHold = CITY_RESULT_HOLD;
+    drive(world, CITY_RESULT_HOLD + 0.5, NONE);
+    expect(world.race.state).toBe('idle');
+    expect(world.atAmbush).toBeNull();
+    world.step(STEP, press({ confirm: true }));
+    expect(world.ambush.state).toBe('idle');
+    drive(world, AMBUSH_REST, NONE);
     expect(world.atAmbush).toBe(spot);
   });
 
@@ -2752,6 +2779,7 @@ describe('ambushes', () => {
       const world = new CityWorld(undefined, { traffic: false });
       const spot = world.city.ambushes[which];
       world.rep.total = AMBUSH_REP;
+      world.beaten = 1;
       world.x = spot.at.x;
       world.z = spot.at.z;
       world.y = 0;
@@ -4098,6 +4126,25 @@ describe.skipIf(!CITY_STREET_GRID)('a stuck car', () => {
     expect(world.damage).toBe(hurt);
   });
 
+  // The clocks only let go once the car is clear of the box, so the offer rode
+  // along with one that had got away and was doing 73 km/h.
+  it('stops being offered the moment the car gets away', () => {
+    const world = new CityWorld(undefined, { traffic: false, police: false });
+    // Eight seconds of creeping about, and then the road.
+    for (let i = 0; i < 6; i++) {
+      drive(world, 0.7, press({ up: true }));
+      drive(world, 0.9, press({ down: true }));
+    }
+    expect(world.canRecover).toBe(true);
+    let shown = 0;
+    for (let t = 0; t < 4; t += STEP) {
+      world.step(STEP, press({ up: true }));
+      if (world.canRecover) shown = Math.max(shown, world.speed);
+    }
+    expect(world.speed).toBeGreaterThan((60 / 3.6) * M);
+    expect(shown).toBeLessThan((50 / 3.6) * M);
+  });
+
   // A car that has been picked up and put somewhere is not stuck any more,
   // whatever the clock says. Without this the reset eats the ENTER that was
   // meant to start the race - which is how the scripted screenshots set up
@@ -5089,4 +5136,121 @@ it('stands the field on its grid through the countdown, facing the way you are',
   }
   const ahead = route.points.find((p) => Math.hypot(p.x - world.x, p.z - world.z) > 1000)!;
   expect((ahead.x - world.x) * Math.sin(world.heading) + (ahead.z - world.z) * Math.cos(world.heading)).toBeGreaterThan(0);
+});
+
+// Losing one, and what comes after. The Halloway Drop: an ordinary race
+// against a field, so it can be lost by standing still.
+describe('after a race is lost', () => {
+  const lost = () => {
+    const w = new CityWorld(undefined, { traffic: false, police: false });
+    const route = w.city.routes.find((r) => r.name === 'Halloway Drop')!;
+    w.x = route.start.x;
+    w.z = route.start.z;
+    w.step(STEP, press({ confirm: true }));
+    expect(w.race.state).toBe('countdown');
+    const grid = { x: w.x, y: w.y, z: w.z, heading: w.heading };
+    drive(w, CITY_COUNTDOWN + 0.2, NONE);
+    // Everybody else home, and the clock on you run out.
+    for (const car of w.race.field) car.dist = route.length + 1;
+    w.step(STEP, NONE);
+    expect(w.race.lastCall).toBeGreaterThan(0);
+    w.race.lastCall = STEP / 2;
+    w.x += 300 * M;
+    w.step(STEP, NONE);
+    expect(w.race.state).toBe('finished');
+    expect(w.race.won).toBe(false);
+    expect(w.race.outOfTime).toBe(true);
+    return { w, route, grid };
+  };
+
+  it('sets the line back to the start, unless one was set already', () => {
+    const { w, route } = lost();
+    expect(w.marker?.label).toBe(route.name);
+    expect(w.markerPath.length).toBeGreaterThan(1);
+  });
+
+  it('runs it again on one press, from anywhere, as it was first lined up', () => {
+    const { w, route, grid } = lost();
+    w.damage = 0.9;
+    expect(w.canRetry).toBe(route);
+    w.step(STEP, press({ confirm: true }));
+    expect(w.race.state).toBe('countdown');
+    expect(w.race.route).toBe(route);
+    expect({ x: w.x, y: w.y, z: w.z, heading: w.heading }).toEqual(grid);
+    expect(w.damage).toBeLessThan(0.9);
+    expect(w.marker).toBeNull();
+    expect(w.canRetry).toBeNull();
+    drive(w, CITY_COUNTDOWN + 0.2, NONE);
+    expect(w.race.state).toBe('racing');
+  });
+
+  it('outlasts the card, and then lapses', () => {
+    const { w, route } = lost();
+    drive(w, CITY_RESULT_HOLD + 0.5, NONE);
+    expect(w.race.state).toBe('idle');
+    expect(w.canRetry).toBe(route);
+    drive(w, RACE_RETRY_TIME - CITY_RESULT_HOLD, NONE);
+    expect(w.canRetry).toBeNull();
+    w.step(STEP, press({ confirm: true }));
+    expect(w.race.state).toBe('idle');
+  });
+
+  it('gives way to a start line the car is parked on', () => {
+    const { w } = lost();
+    drive(w, CITY_RESULT_HOLD + 0.5, NONE);
+    const other = w.city.routes[0];
+    w.x = other.start.x;
+    w.z = other.start.z;
+    w.speed = 0;
+    expect(w.canRetry).toBeNull();
+    w.step(STEP, press({ confirm: true }));
+    expect(w.race.route).toBe(other);
+  });
+});
+
+describe('the first event, for somebody holding the throttle down', () => {
+  it('starts the car pointing along its road, with road in front of it', () => {
+    const w = new CityWorld(undefined, { traffic: false, police: false });
+    const road = w.onRoad!;
+    const a = w.city.nodes[road.a].pos;
+    const b = w.city.nodes[road.b].pos;
+    expect(Math.abs(Math.cos(Math.atan2(b.x - a.x, b.z - a.z) - w.heading))).toBeCloseTo(1, 5);
+    drive(w, 6, press({ up: true }));
+    expect(w.onRoad).not.toBeNull();
+  });
+
+  // Flat out over the line and reading the card, the road ended in under three
+  // seconds.
+  it('slows the car after the finish, on the road, and hands it back', () => {
+    const w = new CityWorld(undefined, { traffic: false, police: false });
+    const route = w.city.routes[0];
+    w.x = route.start.x;
+    w.z = route.start.z;
+    w.step(STEP, press({ confirm: true }));
+    drive(w, CITY_COUNTDOWN + 0.2, NONE);
+    // Not while it is being raced.
+    drive(w, 3, press({ up: true }));
+    expect(w.speed).toBeGreaterThan(FINISH_EASE_SPEED);
+    const before = pointAt(route.points, route.length, route.length - 30 * M);
+    for (const gate of route.checkpoints) {
+      w.x = gate.x;
+      w.z = gate.z;
+      w.step(STEP, NONE);
+    }
+    expect(w.race.state).toBe('finished');
+    w.x = route.start.x;
+    w.z = route.start.z;
+    w.y = 0;
+    w.heading = Math.atan2(route.start.x - before.x, route.start.z - before.z);
+    w.speed = w.maxSpeed * 0.7;
+    let slowest = w.speed;
+    for (let t = 0; t < 4; t += STEP) {
+      w.step(STEP, press({ up: true, nitro: true }));
+      expect(w.onRoad).not.toBeNull();
+      slowest = Math.min(slowest, w.speed);
+    }
+    expect(slowest).toBeLessThanOrEqual(FINISH_EASE_SPEED);
+    // The throttle is theirs again.
+    expect(w.speed).toBeGreaterThan(slowest);
+  });
 });
