@@ -41,14 +41,14 @@ import { Rng } from './rng';
 import { buildingsOn } from './buildings';
 import { furnitureFor } from './furniture';
 import { levelCrossingsFor } from './levelcrossings';
-import { collectiblesFor } from './collectibles';
+import { collectiblesFor, frozenCollectibles, nextCollectibleId, placedBoardId } from './collectibles';
 import { parksFor } from './parks';
 import { findsFor } from './streetfinds';
 import { placedRoutes, routesFor } from './routes';
 import { ambushesFor } from './ambushes';
 import { pillarsFor } from './pillars';
 import { repairsFor } from './repairs';
-import { breakablesFor } from './breakables';
+import { frozenBreakables } from './breakables';
 import { airfieldProps } from './setpieces';
 import { MARROW_PROPS } from './marrowprops';
 import { QUARRY_PROPS } from './quarryprops';
@@ -661,9 +661,11 @@ export function generateCity(seed: number): City {
   if (PLAN_PLACES.some((p) => p.kind === 'airfield')) {
     city.furniture.push(...airfieldFurniture(new Rng(CITY_AIRFIELD_STREAM), terrain, water));
   }
-  // Collectibles come last, off the finished graph and the finished buildings:
-  // a billboard is placed on a kerb that exists and out of a wall that does.
-  city.collectibles = collectiblesFor(rng, city);
+  // Rolled for the draws alone: the parked cars come next off the same stream.
+  // The boards and cameras themselves are data (#469), so that a new road does
+  // not move the ones a save says were found.
+  collectiblesFor(rng, city);
+  city.collectibles = frozenCollectibles(city);
   // Street Finds go on the open blocks, which are only settled once the
   // buildings are placed: a block that ended up with nothing on it is open
   // whatever the roll said.
@@ -680,7 +682,7 @@ export function generateCity(seed: number): City {
   city.ambushes = ambushesFor(city);
   city.repairs = repairsFor(city);
   city.pillars = pillarsFor(city);
-  city.breakables = breakablesFor(rng, city);
+  city.breakables = frozenBreakables();
   // Marrow Field's hand-placed props (#295), last and off no stream at all:
   // they are data, so placing them draws nothing from `rng` and cannot move
   // anything generated before them. Their gates and stacks number on from
@@ -738,12 +740,13 @@ export function generateCity(seed: number): City {
     const authored = woods.length > 0 ? airfieldProps(terrain, city.breakables.length, [...placed, ...woods], afloat) : first;
     city.setPieces = authored.pieces;
     city.jumps = authored.jumps.map((jump) => ({ ...jump, y: Math.max(jump.y, deckUnder(nodes, roads, jump.at) ?? -Infinity) }));
-    // Billboards number on from the generated ones, the same way the
-    // breakables do: a save remembers smashed boards by id, and appending is
-    // the one change that cannot make an old save point at the wrong board.
+    // A save remembers smashed boards by id, so a hand-placed one's is written
+    // down with the rest (#469). One not written down yet takes the next free
+    // number, which `foundplaces.test.ts` will not let past.
+    let unrecorded = nextCollectibleId();
     for (const board of authored.billboards) {
       city.collectibles.push({
-        id: city.collectibles.length,
+        id: placedBoardId(board.at) ?? unrecorded++,
         kind: 'billboard',
         ...board,
         road: nearestRoadTo(roads, nodes, board.at),

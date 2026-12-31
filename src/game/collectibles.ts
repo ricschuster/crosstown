@@ -79,8 +79,18 @@ export class Collectibles {
     return this.clocked.size;
   }
 
-  /** Restore a saved collection. */
+  /**
+   * Restore a saved collection.
+   *
+   * A number the city no longer has is a board that was retired (#469), and is
+   * dropped: kept, it would count towards a total it is not part of.
+   */
   load(smashed: number[], clocked: [number, number][], known: number[] = []): void {
+    const boards = new Set(this.billboards.map((c) => c.id));
+    const cameras = new Set(this.cameras.map((c) => c.id));
+    smashed = smashed.filter((id) => boards.has(id));
+    clocked = clocked.filter(([id]) => cameras.has(id));
+    known = known.filter((id) => boards.has(id) || cameras.has(id));
     for (const id of smashed) this.smashed.add(id);
     for (const [id, speed] of clocked) this.clocked.set(id, speed);
     for (const id of known) this.known.add(id);

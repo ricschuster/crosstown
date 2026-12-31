@@ -82,6 +82,13 @@ Authoring (an editor loop: export, edit in the browser, sync back):
 - `npm run propexport -- --place P` / `propsync -- --place P` - an area's
   editor (props, houses, roads, yards); places are the table in
   `tools/suburbs.mjs`
+- `npm run collectibles` - the billboards, speed cameras, gates and stacks,
+  which are data (`city/foundplaces.ts`, #469). With no option it lists the ones
+  the city has changed around: run it after drawing a road. `-- --add billboard
+  x,z` (or `camera`, `gate`, `stack`; metres) stands one on the nearest kerb,
+  `-- --retire id` takes one out, `-- --record` numbers boards placed in the
+  prop editor, `-- --refit` corrects heights after ground was regraded. A save
+  knows a board by its number, so to move one, retire it and add another
 - Drafters, run once and then edited by hand: `suburbdraft` (streets),
   `housedraft` (houses, hedges, trees, downtown's buildings), `worksdraft`
   (Industrial and the railway), `quarrydraft`, `marrowdraft`, `marrowtracks`,

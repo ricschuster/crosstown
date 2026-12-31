@@ -10,14 +10,31 @@ import {
   UNITS_PER_METRE,
 } from '../constants';
 import type { Rng } from './rng';
+import { BREAKABLE_PLACES } from './foundplaces';
 import { inWater } from './grid';
 import { groundAt } from './terrain';
 import type { Breakable, City, CityRoad, Vec2 } from './types';
 
 const M = UNITS_PER_METRE;
 
+/** Half of each one's width: a gate spans a yard's mouth, a stack is a few pallets. */
+const HALF = { gate: 6 * M, stack: 2.2 * M };
+
 /**
- * Things in the city that come down (#57).
+ * The gates and stacks of Kestrel Bay, read from `foundplaces.ts` (#469) for
+ * the reason the billboards are: rolled off the road list, 60 of 110 moved
+ * when a park got its paths. No save remembers a broken one, so these are
+ * numbered by their place in the list and need no numbers of their own.
+ */
+export function frozenBreakables(): Breakable[] {
+  return BREAKABLE_PLACES.map(({ kind, x, z, y, angle }, id) => ({ id, kind, at: { x, z }, y, angle, half: HALF[kind] }));
+}
+
+/**
+ * Things in the city that come down (#57): the roll that first placed them.
+ *
+ * Nothing draws from the shared stream after it, so the generator no longer
+ * runs it. `npm run collectibles -- --reroll-breakables` does, on purpose.
  *
  * Two kinds, in two places, for two reasons.
  *
@@ -66,7 +83,7 @@ export function breakablesFor(rng: Rng, city: City): Breakable[] {
         at: spot,
         y: city.nodes[road.a].y,
         angle: Math.atan2(dir.x, dir.z),
-        half: 6 * M,
+        half: HALF.gate,
       });
     }
   }
@@ -107,9 +124,9 @@ export function breakablesFor(rng: Rng, city: City): Breakable[] {
         id: id++,
         kind: 'stack',
         at: spot,
-        y: 0,
+        y: groundAt(city.terrain, spot.x, spot.z),
         angle: Math.atan2(dir.x, dir.z),
-        half: 2.2 * M,
+        half: HALF.stack,
       });
     }
   }

@@ -18,6 +18,7 @@
     "city": "node tools/citymap.mjs",
     "plan": "node tools/plan.mjs",
     "roadexport": "node tools/roadexport.mjs",
+    "collectibles": "node tools/collectibles.mjs",
     "propexport": "node tools/propexport.mjs",
     "propsync": "node tools/propsync.mjs",
     "roaddiff": "node tools/roaddiff.mjs",

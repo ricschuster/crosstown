@@ -7,12 +7,146 @@ import {
   BILLBOARD_KERB_GAP,
   BILLBOARD_WIDTH,
   CAMERA_KERB_GAP,
+  CAMERA_RANGE,
+  BILLBOARD_HIT,
+  CAR_RADIUS,
+  UNITS_PER_METRE,
 } from '../constants';
+import { COLLECTIBLE_PLACES } from './foundplaces';
+import type { FrozenCollectible } from './foundplaces';
+import { distanceToRoad, inWater, roadHeightAt } from './grid';
 import type { Rng } from './rng';
 import type { City, CityRoad, Collectible, CollectibleKind, Vec2 } from './types';
 
+const M = UNITS_PER_METRE;
+
 /**
- * Things to find in Kestrel Bay (#93).
+ * Kestrel Bay's billboards and speed cameras, read from `foundplaces.ts` (#469).
+ *
+ * They were rolled with the city until 2026-12-30, off the shared seed and the
+ * road list, so drawing a road anywhere moved all of them, and a save that
+ * remembers them by id then said "found" about boards the player had never
+ * seen. Where they stand is content now, like the roads. Only the road each
+ * one belongs to is worked out here, because a road's id is its place in a
+ * list that a new road changes.
+ *
+ * Hand-placed boards are not in this list: their place comes from the prop
+ * editor, and `placedBoardId` gives them their number.
+ */
+export function frozenCollectibles(city: City): Collectible[] {
+  return COLLECTIBLE_PLACES.filter((place) => !place.placed && !place.gone).map((place) => {
+    const at = { x: place.x, z: place.z };
+    const y = place.y ?? 0;
+    return { id: place.id, kind: place.kind, at, y, angle: place.angle ?? 0, road: roadBeside(city, place.kind, at, y) };
+  });
+}
+
+/** How far a board can be nudged in the prop editor and still be the same board. */
+const SAME_BOARD = 5 * M;
+
+/**
+ * The number a hand-placed board has in a save: the recorded one nearest to
+ * it, or null for a board nobody has recorded yet (`npm run collectibles --
+ * --record`). By place rather than by order, because the boards of an area
+ * dressed earlier come first in the list, and one added there would have
+ * renumbered every board after it.
+ */
+export function placedBoardId(at: Vec2, places: readonly FrozenCollectible[] = COLLECTIBLE_PLACES): number | null {
+  let best: number | null = null;
+  let gap = SAME_BOARD;
+  for (const place of places) {
+    if (!place.placed || place.gone) continue;
+    const d = Math.hypot(place.x - at.x, place.z - at.z);
+    if (d < gap) {
+      gap = d;
+      best = place.id;
+    }
+  }
+  return best;
+}
+
+/** The first number no board or camera has ever had, retired ones included. */
+export function nextCollectibleId(places: readonly FrozenCollectible[] = COLLECTIBLE_PLACES): number {
+  return places.reduce((next, place) => Math.max(next, place.id + 1), 0);
+}
+
+const kerbGap = (kind: CollectibleKind) => (kind === 'camera' ? CAMERA_KERB_GAP : BILLBOARD_KERB_GAP);
+
+/**
+ * The road something stands beside: the one whose kerb it is its own gap from.
+ * Not the nearest, which at a junction can be the road crossing it. Two roads
+ * can tie, end to end or one over the other, and then height decides.
+ */
+function roadBeside(city: City, kind: CollectibleKind, at: Vec2, y: number): number {
+  let best = -1;
+  let off = Infinity;
+  let rise = Infinity;
+  for (const road of city.roads) {
+    if (road.class === 'ramp' || road.bridge) continue;
+    const miss = Math.abs(distanceToRoad(city, road, at.x, at.z) - road.width / 2 - kerbGap(kind));
+    if (miss > off + 1) continue;
+    const climb = Math.abs(city.nodes[road.a].y - y);
+    if (miss < off - 1 || climb < rise) {
+      best = road.id;
+      off = miss;
+      rise = climb;
+    }
+  }
+  return best;
+}
+
+/**
+ * Boards and cameras the city has changed around, and what is wrong with each.
+ *
+ * Nothing moves them now, so it is the city that can go wrong: a road drawn
+ * through one, a building or a pond put on it, or the ground regraded until no
+ * car can reach it. Hand-placed ones are left out, as judgements.
+ */
+export function stranded(city: City, items: readonly Collectible[] = city.collectibles): { id: number; why: string }[] {
+  const blocked = buildingIndex(city);
+  const out: { id: number; why: string }[] = [];
+  for (const item of items) {
+    if (item.placed) continue;
+    const { x, z } = item.at;
+    const reach = item.kind === 'camera' ? CAMERA_RANGE : BILLBOARD_HIT;
+    let reached = false;
+    let inRoad = false;
+    for (const road of city.roads) {
+      const edge = distanceToRoad(city, road, x, z) - road.width / 2;
+      if (edge > reach) continue;
+      const rise = Math.abs(roadHeightAt(city, road, x, z) - item.y);
+      // The height rule `Collectibles.update` uses.
+      if (rise <= CAR_RADIUS * 4) reached = true;
+      if (edge < 0 && rise < 4 * M) inRoad = true;
+    }
+    if (!reached) out.push({ id: item.id, why: 'no road reaches it' });
+    if (inRoad) out.push({ id: item.id, why: 'stands in a road' });
+    if (inWater(city, x, z)) out.push({ id: item.id, why: 'in the water' });
+    if (insideSomething(blocked, item.at)) out.push({ id: item.id, why: 'in a building' });
+  }
+  return out;
+}
+
+/**
+ * What a save believes about the first `count` numbers: which is what and
+ * where, to the decimetre. `foundplaces.test.ts` pins it.
+ */
+export function placesDigest(count: number, places: readonly FrozenCollectible[] = COLLECTIBLE_PLACES): string {
+  let hash = 0x811c9dc5;
+  for (const place of places.slice(0, count)) {
+    const line = `${place.id} ${place.kind} ${Math.round((place.x / M) * 10)} ${Math.round((place.z / M) * 10)};`;
+    for (let i = 0; i < line.length; i++) hash = Math.imul(hash ^ line.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * The roll that first placed them (#93), kept for its draws.
+ *
+ * The parked cars are placed next off the same stream, so the generator still
+ * runs this and throws the answer away: without it every car in the city would
+ * be parked somewhere else.
+ *
  *
  * Billboards to smash and speed cameras to be clocked by, placed against the
  * generated street network the same way the street furniture is: on the kerb,
