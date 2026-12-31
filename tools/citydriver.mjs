@@ -200,7 +200,7 @@ export const DRIVERS = [
 
 export const driverNamed = (name) => DRIVERS.find((d) => d.name === name.toLowerCase());
 
-export function routeDriver(route, K, { lane = DRIVER_LANE, skill = 1, seed = 1 } = {}) {
+export function routeDriver(route, K, { lane = DRIVER_LANE, skill = 1, seed = 1, grip = () => K.LATERAL_GRIP } = {}) {
   const fault = faults(skill);
   const wanderAt = fault.wander === 0 ? () => 0 : wanderField(seed, 4200);
   const misjudge = fault.misjudge === 0 ? () => 0 : wanderField(seed ^ 0x9e37, 9500);
@@ -354,7 +354,7 @@ export function routeDriver(route, K, { lane = DRIVER_LANE, skill = 1, seed = 1 
     // is the half that costs: it is what running wide into the outside of a
     // bend looks like from the inside of the car.
     const judged = CORNER_MARGIN * (1 + fault.misjudge * misjudge(at));
-    return fault.pace * judged * Math.sqrt(K.LATERAL_GRIP * effective);
+    return fault.pace * judged * Math.sqrt(grip() * effective);
   };
 
   return {
@@ -611,11 +611,13 @@ function obstacles(world, K) {
     // sweeps the lap. Blind to them, the driver met a searching unit head-on,
     // slowed to walking pace beside it and was busted - a crash no person
     // racing would have driven into.
-    ...(world.police?.cops ?? []).map((car) => ({ car, width: K.CAR_RADIUS * 2.2 })),
+    // Not while they are after this car: nobody queues politely behind a
+    // cruiser that is trying to box them in. `avoid` goes round it.
+    ...(world.police?.state === 'pursuit' ? [] : (world.police?.cops ?? [])).map((car) => ({ car, width: K.CAR_RADIUS * 2.2 })),
     // And the race field, now that it has bodies (#350).
     ...(world.fieldBodies === false ? [] : (world.race?.field ?? []))
       .filter((car) => !car.out)
-      .map((car) => ({ car, width: K.CAR_RADIUS * 2.2 })),
+      .map((car) => ({ car, width: K.CAR_RADIUS * 2.2, field: true })),
   ];
 }
 
@@ -632,6 +634,44 @@ const PASS_MAX_TIME = 5;
  * and traffic eases up and down; half again is the margin for that.
  */
 const PASS_MARGIN = 1.5;
+
+/**
+ * What the police put in the road: the line to hold past it, or null.
+ *
+ * A roadblock is gone through at its gap, and a car coming head on in this
+ * one's line is stepped round, late, to whichever side has more road. The
+ * driver used to do neither, and met every Enforcer nose to nose.
+ */
+function avoid(world, K, driver, along, side) {
+  const road = world.onRoad;
+  if (!road || !world.police) return null;
+  const speed = Math.max(0, world.speed);
+  const near = (p, reach) => {
+    if (Math.hypot(p.x - world.x, p.z - world.z) > reach) return null;
+    const at = driver.progress(p.x, p.z, along, 0, reach * 1.2);
+    let ahead = at.along - along;
+    if (ahead < -driver.length / 2) ahead += driver.length;
+    return ahead > -K.CAR_RADIUS && ahead < reach && at.off < road.width ? { ...at, ahead } : null;
+  };
+  for (const cop of world.police.cops) {
+    const at = near(cop, (speed + Math.abs(cop.speed)) * 1.1 + K.CAR_RADIUS * 4);
+    if (!at || (Math.cos(cop.heading - at.heading) > -0.5 && Math.abs(cop.speed) > speed * 0.8)) continue;
+    if (Math.abs(at.side - side) > K.CAR_RADIUS * 3) continue;
+    const edge = road.width / 2 - K.CAR_RADIUS * 0.6;
+    // Already going one way round it: keep going.
+    const way = Math.abs(at.side - side) > K.CAR_RADIUS * 0.5 ? Math.sign(side - at.side) : at.side > 0 ? -1 : 1;
+    return -way * edge;
+  }
+  for (const block of world.police.roadblocks) {
+    if (block.gap === null) continue;
+    const at = near({ x: block.x + block.ax * block.gap, z: block.z + block.az * block.gap }, speed * 2.5 + 20 * K.UNITS_PER_METRE);
+    if (at) return -at.side;
+  }
+  return null;
+}
+
+/** The line through the race field, as `steer` holds it: the middle of the road. */
+const MIDDLE = 0;
 
 /**
  * Where to be across the road: in lane, or out on the other side of it
@@ -689,7 +729,7 @@ function overtake(world, K, driver, found, along, lane, passing, routeTarget) {
   const margin = PASS_MARGIN * caution;
   const window = PASS_MAX_TIME * world.maxSpeed * margin;
   const placed = [];
-  for (const { car, width } of cars) {
+  for (const { car, width, field } of cars) {
     if (Math.hypot(car.x - world.x, car.z - world.z) > window * 1.5) continue;
     const at = driver.progress(car.x, car.z, along, 3000, window);
     if (at.off > road.width) continue;
@@ -698,10 +738,28 @@ function overtake(world, K, driver, found, along, lane, passing, routeTarget) {
     if (ahead > driver.length / 2) ahead -= driver.length;
     const heading = car.heading ?? at.heading + Math.PI;
     const sameWay = Math.cos(heading - at.heading) > 0.5;
-    placed.push({ car, width, ahead, side: at.side, sameWay });
+    placed.push({ car, width, ahead, side: at.side, sameWay, field });
   }
-  const inLine = (p, line) => Math.abs(p.side - line) < p.width;
   const R = K.CAR_RADIUS;
+  // The field gives way. It runs two abreast and moves out to
+  // `FIELD_LANE_OPEN` either side as you come up behind it, so the way past is
+  // the middle of the road, and waiting in lane behind one of them is waiting
+  // for something that has already happened. Taken when nothing else is in the
+  // middle, which traffic coming the other way is.
+  const pack = placed.some(
+    (p) => p.field && p.ahead > -R * 4 && p.ahead < K.FIELD_YIELD_RANGE * 1.5 && p.car.speed < routeTarget,
+  );
+  if (pack) {
+    const meet = (p) => (Math.max(0, world.speed) + Math.abs(p.car.speed)) * 1.5 + K.TRAFFIC_GAP;
+    const blocked = placed.some(
+      (p) =>
+        !p.field && Math.abs(p.side) < p.width && p.ahead > -R * 4 &&
+        p.ahead < (p.sameWay ? K.TRAFFIC_GAP * 2 : meet(p)),
+    );
+    if (!blocked) return MIDDLE;
+  } else if (passing === MIDDLE) passing = null;
+  if (passing === MIDDLE) return null;
+  const inLine = (p, line) => Math.abs(p.side - line) < p.width;
 
   /**
    * Whether the far side is clear to pass `blocker`, at what is planned.
@@ -780,7 +838,9 @@ export function driveRoute(
   K,
   { seconds = 240, none, hold = () => ({}), lane = DRIVER_LANE, skill = 1, seed = 1, place = true, until = () => false } = {},
 ) {
-  const driver = routeDriver(route, K, { lane, skill, seed });
+  // The car's own grip: a driver who has just got into something that sticks
+  // better corners it harder within a lap.
+  const driver = routeDriver(route, K, { lane, skill, seed, grip: () => world.grip });
   const fault = faults(skill);
   const lag = Math.round(fault.reaction / K.STEP);
   /** Inputs waiting to happen, so a decision takes a human moment to arrive. */
@@ -918,7 +978,8 @@ export function driveRoute(
     const tucked = passing === null ? giveWay(world, K, driver, along, lane) : null;
     if (passing !== null && passing !== wasPassing) passes++;
     wasPassing = passing;
-    const want = driver.steer(found, world.speed, passing ?? tucked);
+    const dodge = avoid(world, K, driver, along, found.side);
+    const want = driver.steer(found, world.speed, dodge ?? passing ?? tucked);
     // Steer off where the car will be pointing when the hands catch up, not
     // where it points now. The steering is on or off, and a driver with a
     // reaction time acts on what it saw that long ago: aimed at the heading of
@@ -998,7 +1059,7 @@ export function driveRoute(
     escape = 0;
 
     // Whichever is lower wins.
-    let target = Math.min(routeTarget, carAheadLimit(world, K), routeAheadLimit(world, K, driver, along, passing ?? tucked ?? lane));
+    let target = Math.min(routeTarget, carAheadLimit(world, K), routeAheadLimit(world, K, driver, along, dodge ?? passing ?? tucked ?? lane));
     // Not on the power until the car points down the road. The planner only
     // looks ahead along the route, so the moment the car passes a corner's
     // vertex the corner is behind it and the target jumps back to the

@@ -513,6 +513,22 @@ describe.skipIf(!HAS_SPEEDRUN)('a speed run', () => {
  * them opens the middle.
  */
 describe.skipIf(!city.routes.some((route) => route.kind === 'circuit'))('the field lets you through', () => {
+  const circuit = city.routes.find((route) => route.kind === 'circuit')!;
+
+  // A quicker car used to bring a quicker boss with it, and bends that stayed
+  // as slow as they were: the better the car, the surer the loss.
+  it('does not speed up with a car better than the reference, and slows with a worse one', () => {
+    const covered = (top: number) => {
+      const race = new CityRace();
+      race.begin(circuit, RIVALS[4]);
+      const far = { x: 1e7, z: 1e7, y: 0, heading: 0, speed: 0 };
+      for (let t = 0; t < 20; t += STEP) race.update(STEP, far, top);
+      return race.field[0].dist;
+    };
+    expect(covered(REFERENCE_TOP_SPEED * 1.2)).toBeCloseTo(covered(REFERENCE_TOP_SPEED), 3);
+    expect(covered(REFERENCE_TOP_SPEED * 0.8)).toBeLessThan(covered(REFERENCE_TOP_SPEED));
+  });
+
   const route = city.routes.find((r) => r.kind === 'circuit')!;
   const racing = () => {
     const race = new CityRace();

@@ -12,6 +12,8 @@ import {
   FIELD_LANE,
   FIELD_LANE_EASE,
   FIELD_LANE_OPEN,
+  FIELD_LANE_WIDEST,
+  FIELD_CLEAR,
   FIELD_YIELD_RANGE,
   SPEEDRUN_TARGET,
   SPEEDRUN_TARGET_PER_DIFFICULTY,
@@ -427,7 +429,13 @@ export class CityRace {
 
   private advanceRival(route: CityRoute, car: RaceRival, dt: number, maxSpeed: number, player: Racer): void {
     if (car.out) return;
-    const base = maxSpeed * (RIVAL_BASE_SPEED_FRAC + car.rival.difficulty * RIVAL_DIFF_SPEED_FRAC);
+    // Their pace is of your top speed only as far as the reference car's. It
+    // used to follow you all the way up, and a quicker car is only quicker
+    // between the bends: the boss held 0.64 of whatever you brought, so the
+    // faster the car you had won the more surely you lost to them in it.
+    // Below it they still slow down with you, or a heavy car's own events
+    // could not be won in it.
+    const base = Math.min(maxSpeed, REFERENCE_TOP_SPEED) * (RIVAL_BASE_SPEED_FRAC + car.rival.difficulty * RIVAL_DIFF_SPEED_FRAC);
     // Wandering pace, so positions actually change: without it every place is
     // settled in the first corner and the rest of the race is a procession.
     // And less of it for a moment after being hit (#350).
@@ -460,7 +468,10 @@ export class CityRace {
     // world space: `dist` is scored on the line and says nothing about where
     // the player's car actually is.
     const behind = ((car.x - player.x) * dirX + (car.z - player.z) * dirZ) / length;
-    const target = behind > 0 && behind < FIELD_YIELD_RANGE ? Math.sign(car.home) * FIELD_LANE_OPEN : car.home;
+    const side = Math.sign(car.home);
+    const theirs = (-(player.x - at.x) * dirZ + (player.z - at.z) * dirX) / length;
+    const open = Math.min(FIELD_LANE_WIDEST, Math.max(FIELD_LANE_OPEN, side * theirs + FIELD_CLEAR));
+    const target = behind > 0 && behind < FIELD_YIELD_RANGE ? side * open : car.home;
     const step = FIELD_LANE_EASE * dt;
     car.lane += Math.max(-step, Math.min(step, target - car.lane));
     // Across for the lane, and back along the road for the row it is in. The
