@@ -1,5 +1,6 @@
 import './style.css';
 import { WIDTH, HEIGHT } from './game/constants';
+import { showFailure } from './failure';
 
 const found = document.getElementById('game');
 if (!(found instanceof HTMLCanvasElement)) {
@@ -14,8 +15,9 @@ canvas.height = HEIGHT;
 /**
  * Boot Kestrel Bay (ADR-0004, ADR-0006).
  *
- * There is one game now and it is the city, so `/` drives it and there is no
- * query string to know about. `?renderer=city` is the one thing that survives
+ * There is one game now and it is the city, so `/` is it, behind a title
+ * screen, and there is no query string to know about. Any query string goes
+ * straight in, because every one of them is for a tool. `?renderer=city` is the one thing that survives
  * the switch: it flies a free camera over the map with no car in it, which is
  * how the generator gets looked at rather than played. `&view=...` picks one
  * of the named viewpoints the screenshot tool uses. `?debug` is for tools, not
@@ -24,12 +26,17 @@ canvas.height = HEIGHT;
  * The WebGL canvas is inserted *behind* the 2D one, which stays as the HUD
  * layer and as the surface the touch controls are hit-tested against (#89).
  */
-async function boot(): Promise<void> {
+async function boot(stage: HTMLElement): Promise<void> {
   const params = new URLSearchParams(location.search);
   const free = params.get('renderer') === 'city';
 
-  const stage = canvas.parentElement;
-  if (!stage) throw new Error('#game has no stage to draw into');
+  // Asked on a canvas of its own: a context, once made, fixes what the
+  // canvas is, and the renderer wants to choose its own settings.
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    showFailure(stage, 'no-webgl');
+    return;
+  }
+
 
   const [{ CityView }, { kestrelBay }, { parseLook }] = await Promise.all([
     import('./game/scene/cityview'),
@@ -44,13 +51,19 @@ async function boot(): Promise<void> {
 
   const city = kestrelBay();
   const view = new CityView(gl, city, parseLook(params.get('look')));
+  view.onCrash = (error) => showFailure(stage, 'crash', error);
+  gl.addEventListener('webglcontextlost', () => {
+    view.setMode('paused');
+    showFailure(stage, 'context-lost');
+  });
 
   if (free) {
     canvas.style.display = 'none'; // nothing to overlay on the free camera
   } else {
-    const [{ CityWorld }, { Hud }] = await Promise.all([
+    const [{ CityWorld }, { Hud }, { FrontDoor, hasFrontDoor }] = await Promise.all([
       import('./game/cityworld'),
       import('./game/scene/hud'),
+      import('./game/frontdoor'),
     ]);
     const hud = new Hud(canvas.getContext('2d') as CanvasRenderingContext2D);
     const world = new CityWorld(city);
@@ -58,6 +71,7 @@ async function boot(): Promise<void> {
     // controls are drawn, and hit-testing has to happen in the same
     // coordinates as the drawing (#89).
     view.drive(world, hud, canvas);
+    if (hasFrontDoor(params)) new FrontDoor(stage, view, world, gl).showTitle();
     // A handle on the running sim, so the screenshot tools can set up a shot
     // that would otherwise have to be driven into by luck - a takedown, a
     // roadblock, a wreck. Dev only: this is scaffolding for looking at
@@ -125,6 +139,7 @@ async function boot(): Promise<void> {
   document.addEventListener('fullscreenchange', fit);
 
   view.start();
+  stage.querySelector('.loading')?.remove();
 }
 
 /**
@@ -149,4 +164,9 @@ function installWorker(): void {
 }
 
 installWorker();
-void boot();
+const stage = canvas.parentElement;
+if (!stage) throw new Error('#game has no stage to draw into');
+boot(stage).catch((error: unknown) => {
+  showFailure(stage, 'boot', error);
+  throw error; // and into the console, stack and all
+});

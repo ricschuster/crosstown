@@ -51,7 +51,7 @@ const table = [];
 for (const shot of shots) {
   const row = { shot: shot.name };
   for (const look of looks) {
-    await page.goto(`${base}/${look === 'none' ? '' : `?look=${look}`}`, { waitUntil: 'load' });
+    await page.goto(`${base}/?look=${look}`, { waitUntil: 'load' });
     await page.waitForSelector('#game3d', { timeout: 20000 });
     await page.waitForFunction(() => globalThis.crosstown?.view?.director?.mode === 'chase', undefined, { timeout: 60000 });
     await page.evaluate(place, shot);

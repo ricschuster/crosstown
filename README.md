@@ -16,7 +16,9 @@ WASD or arrows to drive, **shift** for nitrous, **Enter** to start an event you
 are parked on, **B** to glance behind, **Tab** to hold the collection map open,
 **I J K L** for the Quick Menu (**L** opens, goes in and selects, **J** backs
 out and closes, **I**/**K** move),
-**M** to mute. On a phone, on-screen controls appear as soon as you touch the
+**Esc** or **P** to pause, **M** to mute. The title screen and the pause menu hold
+the settings (volume, graphics, reset save), the controls and a way to send
+feedback. On a phone, on-screen controls appear as soon as you touch the
 screen: steering, throttle, brake, nitrous, enter, the map, the Quick Menu and
 a glance behind. None of that has to be read here: **Tab** holds the map open,
 and the map carries a legend for every marker and the same list of keys.
@@ -61,7 +63,8 @@ behind the car.
 ## Recording a drive
 
 [`?debug`](https://ricschuster.github.io/crosstown/?debug) turns on the
-telemetry recorder (it is always on under `npm run dev`). **F9** starts and
+telemetry recorder (it is always on under `npm run dev`) and skips the title
+screen, as every query string below does. **F9** starts and
 stops it; a red REC badge shows while it runs, and stopping saves a JSON file
 with a sample a second of your speed, what you were doing and how much traffic
 was on screen. `npm run telemetry -- <file>` reads it back as a pace and
@@ -180,6 +183,10 @@ src/
     collectibles.ts  what has been found: smashed billboards, clocked cameras
     quickwheel.ts    the menu that never pauses
     radio.ts         what the police say about you, and when
+    frontdoor.ts     title screen and pause: the menus as elements, and their keys
+    menu.ts          what those menus hold and what a press does, no DOM
+    settings.ts      volume and graphics choices, and who hears about them
+    lessons.ts       the first minutes, a line at a time
     audio.ts         synthesized engine / siren / squelch (WebAudio)
     touch.ts         on-screen controls for mobile
     progress.ts      the save format, versioned and validated field by field

@@ -1,3 +1,4 @@
+import { LESSONS } from './lessons';
 import { getStore } from './storage';
 
 const STORAGE_KEY = 'crosstown.progress.v1';
@@ -48,6 +49,8 @@ export interface Progress {
   events: [string, number][];
   /** The story's moments already told (#362), so none is told twice. */
   story: string[];
+  /** The first-minutes lessons already learned (`lessons.ts`). */
+  lessons: string[];
 }
 
 /** A player who has just arrived. */
@@ -67,6 +70,7 @@ export function freshProgress(): Progress {
     milestones: [],
     events: [],
     story: [],
+    lessons: [],
   };
 }
 
@@ -140,6 +144,8 @@ export function decodeProgress(raw: string | null): Progress {
         )
       : [],
     story: strings(parsed.story),
+    // A save from before there were lessons belongs to somebody who can drive.
+    lessons: parsed.lessons === undefined ? [...LESSONS] : strings(parsed.lessons),
   };
 }
 
@@ -162,6 +168,11 @@ export function loadProgress(): Progress {
  */
 export function saveProgress(progress: Progress): boolean {
   return getStore().write(STORAGE_KEY, encodeProgress(progress));
+}
+
+/** Has this player done anything a "continue" would continue? */
+export function hasProgress(progress: Progress): boolean {
+  return progress.rep > 0 || progress.beaten > 0 || progress.lessons.length > 0 || progress.cars.length > 1;
 }
 
 /** Will anything written here survive the session? */
