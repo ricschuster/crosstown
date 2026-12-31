@@ -14,14 +14,10 @@ start. No session log here; the dated handoffs hold that.
 Carried over from the 2026-10-04 handoff, plus what turned up on 2026-12-30.
 The owner has not re-ordered it since.
 
-1. **CI housekeeping.** Dependabot auto-merge has failed with `startup_failure`
-   on every run since 2026-12-06, cause unknown; #653 and #654 wait on it. Also
-   proposed: skip the full CI on PRs that change only `*.md` (not all
-   of `docs/`: the tools read JSON there) and lint the workflow files. The
-   branch protection change that needs is the owner's to approve first.
-2. **Look at the city after the three.js bumps.** 0.186.1 (#633) went in on
-   green CI only, `main` is on 0.187, and #653 is 0.188. Look before merging it.
-3. **The Kestrel (#620, #584), route D**, in `tools/cars/kestrel.py`:
+1. **Look at the city after the three.js bumps.** 0.186.1 (#633) went in on
+   green CI only, `main` is on 0.187, and #653 is 0.188. Look before merging it (#654, dev tools, is
+   open too). Neither is armed: they predate the auto-merge fix.
+2. **The Kestrel (#620, #584), route D**, in `tools/cars/kestrel.py`:
    - nose and flank: the front wing has a visible edge at the arch and the flank
      is plain. **Needs a reference from the owner; ask first.**
    - soft tail, window frame, door line (plan item 5), then the interior

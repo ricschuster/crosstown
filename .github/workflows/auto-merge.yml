@@ -1,10 +1,11 @@
 name: Enable auto-merge
 
 # Arms GitHub's auto-merge on any PR opened by ricschuster, so a PR merges
-# itself as soon as the required check (ci.yml's "build") and branch
+# itself as soon as the required check (ci.yml's "checks") and branch
 # protection are satisfied, with no `gh pr merge --auto` step after opening
 # it. Scoped to this one author on purpose: a PR from anyone or anything else
-# (a future collaborator, Dependabot) still merges by hand. A draft is not
+# (a future collaborator) still merges by hand; Dependabot's PRs have
+# auto-merge-dependabot.yml. A draft is not
 # armed (GitHub refuses it); it is when it is marked ready for review.
 #
 # It also brings the PR level with main as it arms it. Branch protection wants
