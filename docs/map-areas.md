@@ -2,7 +2,7 @@
 
 The rebuild of Kestrel Bay (ADR-0007 to ADR-0009) is finished one area at a
 time, and this file is the list. Update it in the same PR as the work that
-moves an area on, the way `docs/HANDOFF.md` is kept.
+moves an area on, the way `docs/handoffs/PRIORITIES.md` is kept.
 
 ## Resumed 2026-09-27: the frame fits, and the freeway comes first
 
@@ -29,7 +29,7 @@ of the map can be brought up to the same standard first, one area at a time,
 the way Marrow Field was.
 
 This is a change of order, made knowingly. ADR-0010 sequences work by what it
-invalidates backward, and by that rule downtown came first: `docs/HANDOFF.md`
+invalidates backward, and by that rule downtown came first: the handoff
 used to call #268 the gate, and several issues (#253, #256, #260, #265,
 #266) were written as "not startable before #268". Doing downtown last means:
 

@@ -14,12 +14,14 @@ instead of the queue.
 
 ## Setup (once)
 
-- Pull the memory repo (see feedback_memory_sync_workflow). Read MEMORY.md
-  and the latest "Handoff" commit for what is next. Do not read source files.
+- Pull the memory repo (see feedback_memory_sync_workflow). Read MEMORY.md,
+  `docs/handoffs/PRIORITIES.md` and the latest dated file in `docs/handoffs/`
+  for what is next. Do not read source files.
 
 ## Loop, strictly one sub-agent at a time
 
-1. Choose the next task from, in order: the handoff's "next" item, then open
+1. Choose the next task from, in order: the first open "FOCUS NOW" item in
+   `PRIORITIES.md` that needs no owner input, then open
    GitHub issues labelled `ready`, lowest number first. Skip anything in
    the skip list. Check `gh pr list` so you never duplicate open work.
 2. Spawn one Agent (subagent_type "general-purpose", model "sonnet") with
@@ -41,9 +43,9 @@ design choice with no ADR, a look or feel call).
 - Stop after the task cap, or sooner if two tasks in a row come back BLOCKED,
   or if a sub-agent reports main is red (tests or typecheck failing on main).
 - Do not ask the user questions. If something is ambiguous, skip it.
-- At the end, write a handoff (what shipped, what is blocked and why, what is
-  next), commit and merge it as a small PR the same way as any other, push the
-  memory repo, and reply with a summary of at most 15 lines.
+- At the end, write a dated handoff in `docs/handoffs/` (what shipped, what is
+  blocked and why, what is next), update `PRIORITIES.md`, commit and merge it
+  as a small PR the same way as any other, push the memory repo, and reply with a summary of at most 15 lines.
 
 Do not run Prettier. Do not use em dashes. Never commit local spawn hacks.
 
