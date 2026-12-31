@@ -30,6 +30,7 @@ import { MODS } from '../mods';
 import { FIND_COLOUR, HAZARD, MAP_LEGEND, RAIL_COLOUR, RIVAL_COLOUR, SIGHT_COLOUR } from './legend';
 import { NITRO_LABELS } from '../nitrofill';
 import { guideLeft } from '../guide';
+import { CONTROLS } from '../controls';
 import type { CityWorld } from '../cityworld';
 import type { CityRoute } from '../city/types';
 
@@ -148,6 +149,7 @@ export class Hud {
     this.event(world);
     this.stuck(world);
     this.hint(world);
+    this.lesson(world);
     this.banners(world);
     this.quickWheel(world);
     this.buttons();
@@ -367,7 +369,7 @@ export class Hud {
       ctx.fillText(`${part.name.toUpperCase()} UNLOCKED`, WIDTH / 2, HEIGHT / 2 - 100);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
       ctx.font = '500 14px system-ui, sans-serif';
-      ctx.fillText(`${part.detail}  ·  Q to fit it`, WIDTH / 2, HEIGHT / 2 - 76);
+      ctx.fillText(`${part.detail}  ·  L, then CUSTOMIZE CAR`, WIDTH / 2, HEIGHT / 2 - 76);
       ctx.globalAlpha = 1;
     }
 
@@ -1879,16 +1881,7 @@ export class Hud {
 
     const rows = MAP_LEGEND;
 
-    const keys: [string, string][] = [
-      ['ARROWS / WASD', 'drive'],
-      ['SHIFT', 'nitrous'],
-      ['ENTER', 'start what you are parked on'],
-      ['UP + DOWN', 'burnout: starts it too'],
-      ['I J K L', 'Quick Menu: L opens and selects'],
-      ['TAB', 'this map'],
-      ['B', 'look back'],
-      ['F', 'fullscreen'],
-    ];
+    const keys = CONTROLS;
 
     const panel = (x: number, y: number, w: number, h: number, title: string) => {
       ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
@@ -2111,7 +2104,7 @@ export class Hud {
    * least urgent thing on screen by definition: it yields to everything.
    */
   private hint(world: CityWorld): void {
-    if (this.seenMap || this.touch?.active) return;
+    if (this.seenMap || this.touch?.active || world.lessons.current) return;
     if (world.busted || world.police.state !== 'clear') return;
     if (world.race.state !== 'idle' || world.ambush.state !== 'idle') return;
     if (world.claim.state !== 'idle') return;
@@ -2122,7 +2115,39 @@ export class Hud {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText('TAB  -  map, legend and controls', WIDTH / 2, 30);
+    ctx.fillText('TAB  -  map, legend and controls      ESC  -  pause', WIDTH / 2, 30);
+  }
+
+  /**
+   * The first minutes' one line of help (`lessons.ts`), at the top where the
+   * hint sits: the middle is the road and the bottom is instruments.
+   */
+  private lesson(world: CityWorld): void {
+    const text = world.lessons.text(this.touch?.active);
+    if (!text) return;
+    const { ctx } = this;
+    ctx.font = '600 17px system-ui, sans-serif';
+    // Wrapped, because the minimap is what is beside it.
+    const lines = [''];
+    for (const word of text.split(' ')) {
+      const longer = `${lines[lines.length - 1]} ${word}`.trim();
+      if (ctx.measureText(longer).width > 500) lines.push(word);
+      else lines[lines.length - 1] = longer;
+    }
+    const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 44;
+    const x = WIDTH / 2 - width / 2;
+    const height = 32 + lines.length * 22;
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
+    ctx.fillRect(x, 84, width, height);
+    ctx.fillStyle = '#7fe3ff';
+    ctx.fillRect(x, 84, 4, height);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, 108 + i * 22));
+    if (this.touch?.active) return;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.fillText('H  -  no more tips', WIDTH / 2, 84 + height - 11);
   }
 
   private banners(world: CityWorld): void {

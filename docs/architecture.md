@@ -301,6 +301,19 @@ cooldown included, and during any event (`CityWorld.jumpRefused`).
 `garage.ts` have the reasoning - why parts live on the garage rather than on
 `CarProfile`, and why every mod is a *trade* rather than a flat upgrade.
 
+**Pause is not the Quick Menu.** Escape or P, or hiding the tab, stops the
+world: `CityView.setMode('paused')` steps nothing, draws nothing new and hushes
+the sound. `menu.ts` is the state of those menus with no DOM and no key codes,
+driven by six actions (up, down, left, right, select, back); `frontdoor.ts`
+draws it and turns keys and clicks into actions, and a gamepad needs only to
+call `FrontDoor.act` and `pause`. Only a bare address stops at the title:
+every query string is a tool's and goes straight in (`hasFrontDoor`), so a new
+tool that drives the page asks for `/?debug`. Settings are their own record
+(`settings.ts`), read through `onSettings`, and survive a reset save. The first
+minutes' tips (`lessons.ts`) are switched on by the title's Play, so tools and
+playtests never see them. `src/failure.ts` says in words why the game cannot
+run and imports nothing, because a failed import is one of the reasons.
+
 **The map is where the game explains itself** (issue #181). A playtest produced
 five separate comments that were all one problem: every mechanic worked and
 none of them said so. The decision was one layer rather than five hints, and

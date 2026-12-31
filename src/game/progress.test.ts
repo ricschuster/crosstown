@@ -27,6 +27,7 @@ const filled = (): Progress => ({
   milestones: ['camera-1', 'drove-kite'],
   events: [['kite:Halloway Rim', 2]],
   story: ['first-find'],
+  lessons: ['drive'],
 });
 
 describe('the save format', () => {
