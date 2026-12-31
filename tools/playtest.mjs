@@ -254,6 +254,7 @@ if (want('events')) {
     world.x = route.start.x;
     world.z = route.start.z;
     world.y = 0;
+    world.rep.total = K.AMBUSH_REP;
     world.step(K.STEP, { ...NONE, confirm: true });
     if (world.race.state !== 'countdown') {
       console.log(`\n${route.name.toUpperCase()}: would not start (state ${world.race.state})`);
