@@ -12,6 +12,7 @@ import {
 import { KIT_KINDS, kitFor } from './buildingkit';
 import { triplanar } from './triplanar';
 import { wallFinish, type WallKind } from './materials';
+import { litGlass, markPane } from './nightglass';
 import { LEAF_KIND_BY_PIECE, disposeLeafTextures, isTrunk, leafGeometries, leafMaterial } from './leafcards';
 const M = UNITS_PER_METRE;
 
@@ -35,6 +36,9 @@ const WALL_FINISH_BY_COLOUR: Record<string, WallKind> = {
   '#9fb39a': 'concrete',
   '#9aa3a8': 'steel',
 };
+
+/** The colours that are glass, and light up after dark (#585): `nightglass.ts`. */
+const GLASS_COLOURS: ReadonlySet<string> = new Set(['#3a4a52', '#2f3e46', '#3f6074', '#7d9fb2']);
 
 /**
  * The set pieces (#295), on the same provider seam as everything else:
@@ -1696,6 +1700,8 @@ export class CitySetPieces {
       const layers: [string, THREE.BufferGeometry[]][] = [...byColour];
       for (const [colour, geometries] of layers.concat(leafKind ? [['leaf', leafGeometries(leafKind)]] : [])) {
         const isLeaf = colour === 'leaf';
+        const isGlass = GLASS_COLOURS.has(colour);
+        if (isGlass) geometries.forEach(markPane);
         const geometry = mergeGeometries(geometries.map((g) => (g.index ? g.toNonIndexed() : g)));
         for (const g of geometries) g.dispose();
         const finish = options.photo && !isLeaf ? WALL_FINISH_BY_COLOUR[colour] : undefined;
@@ -1719,6 +1725,7 @@ export class CitySetPieces {
             triplanar(material, wallFinish(finish), finish);
           } else {
             material = new THREE.MeshLambertMaterial({ color: colour });
+            if (isGlass) litGlass(material);
           }
           this.owned.push(material);
 
