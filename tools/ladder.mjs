@@ -24,7 +24,8 @@
 //   npm run ladder -- --skill 0.6 --seed 3 --hours 12 --tries 8
 import { createServer } from 'vite';
 import { worldFactory } from './freshworld.mjs';
-import { driveRoute, routeDriver, carAheadLimit } from './citydriver.mjs';
+import { driveRoute } from './citydriver.mjs';
+import { runDown } from './chasedriver.mjs';
 
 const flag = (name, or) => {
   const i = process.argv.indexOf(name);
@@ -109,49 +110,7 @@ function race(route) {
   return clock - from;
 }
 
-/** Run them down: the road to them until they are close, then straight at them. */
-function chase() {
-  const from = clock;
-  let driver = null;
-  let along = 0;
-  let planned = -1;
-  let still = 0;
-  while (world.claim.state === 'running' && !world.busted && clock - from < 200) {
-    const runner = world.claim.runner;
-    const close = gap(runner) < K.UNITS_PER_METRE * 45;
-    if (clock - planned > 1.5 || !driver) {
-      planned = clock;
-      const path = [{ x: world.x, z: world.z }, ...routeTo(world.city, world, runner), { x: runner.x, z: runner.z }].filter(
-        (p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1].x, p.z - all[i - 1].z) > 1,
-      );
-      driver = path.length > 1 ? routeDriver({ kind: 'sprint', points: path }, K, { skill: SKILL, seed }) : null;
-      along = 0;
-    }
-    let want = Math.atan2(runner.x - world.x, runner.z - world.z);
-    let target = world.maxSpeed;
-    if (!close && driver) {
-      const found = driver.progress(world.x, world.z, along);
-      along = found.along;
-      want = driver.steer(found, world.speed);
-      target = Math.min(driver.target(along, world.speed, world.maxSpeed), carAheadLimit(world, K));
-    }
-    const error = Math.atan2(Math.sin(want - world.heading), Math.cos(want - world.heading));
-    if (close && Math.abs(error) > 0.6) target = world.maxSpeed * 0.3;
-    still = Math.abs(world.speed) < 15 ? still + K.STEP : Math.max(0, still - K.STEP);
-    const back = still > 1.2;
-    if (still > 2.4) still = 0;
-    const up = !back && world.speed < target * 0.98;
-    world.step(K.STEP, {
-      left: back ? error < 0 : error > 0.02,
-      right: back ? error > 0 : error < -0.02,
-      up,
-      down: back || world.speed > target * 1.08,
-      confirm: world.canRecover && Math.floor(clock * 4) % 2 === 0,
-      nitro: up && !back && Math.abs(error) < 0.1 && world.nitro > 0.05,
-    });
-  }
-  return clock - from;
-}
+const chase = () => runDown(world, K, routeTo, { skill: SKILL, seed: seed++, none: NONE });
 
 /** Between events: serve a bust, shake the police, fix the car, take the best one owned. */
 function settle() {

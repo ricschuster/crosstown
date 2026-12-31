@@ -281,7 +281,12 @@ nothing else: the rival runs, and the ladder does not move until you have
 caught the car and wrecked it. The runner is a `GraphCar` choosing junctions,
 not a position along a route like a race rival - which is the whole difference
 between the halves, because a car on the graph can get away from you down a
-street you did not take. Claiming adds the car to the garage but does not put
+street you did not take. What they take is kept (`CityClaim.hurt`, saved):
+damage slows the runner and is still there the next time you beat the same
+rival, so a chase that ends in nothing has got you somewhere and nobody is
+stuck for ever. A hit also winds the clock back, and past `CLAIM_EASE_RANGE`
+they lift, so one missed junction is not the end of it. `npm run chase` is the
+measurement: a good driver should need one to three goes. Claiming adds the car to the garage but does not put
 you in it: being teleported into a different car mid-pursuit, having just
 wrecked somebody, would be absurd, and #90 is where changing car on purpose
 belongs.

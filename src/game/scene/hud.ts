@@ -1165,7 +1165,8 @@ export class Hud {
       ctx.fillText(
         took
           ? `${claim.rival?.car ?? 'their car'} is yours`
-          : `beat ${claim.rival?.name ?? 'them'} again`,
+          : `beat ${claim.rival?.name ?? 'them'} again` +
+              (claim.hurt ? `  ·  the car stays ${Math.round(claim.hurt.damage * 100)}% wrecked` : ''),
         WIDTH / 2,
         HEIGHT / 2 - 6,
       );

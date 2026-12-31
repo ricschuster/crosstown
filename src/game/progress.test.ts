@@ -28,6 +28,7 @@ const filled = (): Progress => ({
   events: [['kite:Halloway Rim', 2]],
   story: ['first-find'],
   lessons: ['drive'],
+  hurt: [7, 0.4],
 });
 
 describe('the save format', () => {
