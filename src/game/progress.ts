@@ -51,6 +51,8 @@ export interface Progress {
   story: string[];
   /** The first-minutes lessons already learned (`lessons.ts`). */
   lessons: string[];
+  /** The rank of the rival last chased, and how wrecked their car is, 0..1 (#66). */
+  hurt: [number, number] | null;
 }
 
 /** A player who has just arrived. */
@@ -71,6 +73,7 @@ export function freshProgress(): Progress {
     events: [],
     story: [],
     lessons: [],
+    hurt: null,
   };
 }
 
@@ -146,6 +149,7 @@ export function decodeProgress(raw: string | null): Progress {
     story: strings(parsed.story),
     // A save from before there were lessons belongs to somebody who can drive.
     lessons: parsed.lessons === undefined ? [...LESSONS] : strings(parsed.lessons),
+    hurt: pairs([parsed.hurt]).find(([, damage]) => damage >= 0 && damage < 1) ?? null,
   };
 }
 

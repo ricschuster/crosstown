@@ -281,7 +281,12 @@ nothing else: the rival runs, and the ladder does not move until you have
 caught the car and wrecked it. The runner is a `GraphCar` choosing junctions,
 not a position along a route like a race rival - which is the whole difference
 between the halves, because a car on the graph can get away from you down a
-street you did not take. Claiming adds the car to the garage but does not put
+street you did not take. What they take is kept (`CityClaim.hurt`, saved):
+damage slows the runner and is still there the next time you beat the same
+rival, so a chase that ends in nothing has got you somewhere and nobody is
+stuck for ever. A hit also winds the clock back, and past `CLAIM_EASE_RANGE`
+they lift, so one missed junction is not the end of it. `npm run chase` is the
+measurement: a good driver should need one to three goes. Claiming adds the car to the garage but does not put
 you in it: being teleported into a different car mid-pursuit, having just
 wrecked somebody, would be absurd, and #90 is where changing car on purpose
 belongs.
@@ -377,6 +382,12 @@ and faded the tyre marks. `scene/lightmodel.ts` clears that one term before
 anything is compiled, so the city keeps the response its colours were chosen
 under; the sky's reflection is the environment map's job. It patches a
 three.js shader chunk, so its test is what a version bump has to pass.
+
+**Quality is a table, and `high` is the look** (alpha, E). `scene/quality.ts`
+holds what each level may spend and `CityView.setQuality` changes it live. A
+new effect is judged at `high` first, then given a place in the table. City-wide
+instanced props go through `scene/instanceculler.ts`, which owns their `count`
+and `castShadow`. Numbers are in `docs/research/quality-levels.md`.
 
 **The radio watches; it is not told** (issue #76). `radio.ts`'s doc comment
 has the reasoning for watching the pursuit rather than being told about it.

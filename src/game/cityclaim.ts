@@ -1,6 +1,15 @@
 import {
   CLAIM_TIME,
   CLAIM_LOSE_RANGE,
+  CLAIM_LOSE_RATE,
+  CLAIM_EASE,
+  CLAIM_EASE_RANGE,
+  CLAIM_HIT_GAP,
+  CLAIM_HIT_MIN,
+  CLAIM_HIT_TIME,
+  CLAIM_HARDER,
+  CLAIM_LIMP,
+  CLAIM_SPEED_PER_DIFFICULTY,
   CLAIM_TOUGHNESS,
   CLAIM_SPEED,
   CLAIM_CORNER,
@@ -53,6 +62,15 @@ export class CityClaim {
   hold = 0;
   /** True on the step it ends, so the world settles it once. */
   justEnded = false;
+  /** True on the step you hit them, so the world can make you feel it. */
+  justHit = false;
+  /**
+   * What the rival on the run has already taken, by rank. It outlives the
+   * chase, and is saved: a car you dented is still dented the next time you
+   * beat it, so a chase that ends in nothing has still got you somewhere.
+   */
+  hurt: { rank: number; damage: number } | null = null;
+  private sinceHit = Infinity;
 
   constructor(
     private readonly city: City,
@@ -93,7 +111,7 @@ export class CityClaim {
       t: alongRoad(this.city, road, at),
       forward: true,
       speed: Math.abs(at.speed),
-      damage: 0,
+      damage: this.hurt?.rank === rival.rank ? this.hurt.damage : 0,
       shredded: 0,
       x: 0,
       z: 0,
@@ -102,22 +120,34 @@ export class CityClaim {
     };
     // Pointed away from the player from the first step, or they spend the
     // opening of the chase driving into the car that is chasing them.
+    //
+    // Away means onward for somebody arriving at speed. They are level with
+    // you then, so which side of them you are on is a coin toss, and half the
+    // time they left back the way the race had come.
     placeOnRoad(this.city, runner, TRAFFIC_LANE);
-    if (facing(this.city, runner, at) > 0) {
+    const way = directionOf(this.city, runner);
+    const along = Math.sin(at.heading) * way.x + Math.cos(at.heading) * way.z;
+    const moving = Math.abs(at.speed) > REFERENCE_TOP_SPEED * 0.1 && Math.abs(along) > 0.3;
+    if (moving ? along < 0 : facing(this.city, runner, at) > 0) {
       runner.forward = false;
       runner.t = 1 - runner.t;
     }
     // Beside you is where the race ended; a few lengths up the road is where
     // the chase starts. It used to be the middle of the road, which on the
     // quarry's long ones was two hundred metres away and out of sight.
-    runner.t = Math.min(0.95, runner.t + CLAIM_START_GAP / Math.max(1, road.length));
-    placeOnRoad(this.city, runner, TRAFFIC_LANE);
+    // Driven rather than added, so a road that ends first is not a shorter gap.
+    const pace = runner.speed;
+    runner.speed = CLAIM_START_GAP;
+    advanceAlong(this.city, runner, 1, (car, node) => this.away(car, node, at), TRAFFIC_LANE);
+    runner.speed = pace;
 
     this.runner = runner;
     this.rival = rival;
     this.state = 'running';
     this.left = CLAIM_TIME;
+    this.sinceHit = Infinity;
     this.justEnded = false;
+    this.justHit = false;
     return true;
   }
 
@@ -125,6 +155,7 @@ export class CityClaim {
     this.state = 'idle';
     this.runner = null;
     this.justEnded = false;
+    this.justHit = false;
   }
 
   /**
@@ -136,6 +167,7 @@ export class CityClaim {
    */
   update(dt: number, player: Rammer, maxSpeed: number): void {
     this.justEnded = false;
+    this.justHit = false;
 
     if (this.state === 'won' || this.state === 'lost') {
       this.hold -= dt;
@@ -147,11 +179,21 @@ export class CityClaim {
     const runner = this.runner;
     // On flat tyres from a spike strip, as slow as you would be on them (#341).
     runner.shredded = Math.max(0, runner.shredded - dt);
-    const pace = maxSpeed * CLAIM_SPEED * (runner.shredded > 0 ? SHRED_SPEED_FRAC : 1);
+    const before = Math.hypot(runner.x - player.x, runner.z - player.z);
+    const shaken = Math.max(0, Math.min(1, (before - CLAIM_EASE_RANGE) / (CLAIM_LOSE_RANGE - CLAIM_EASE_RANGE)));
+    const pace =
+      maxSpeed *
+      (CLAIM_SPEED + CLAIM_SPEED_PER_DIFFICULTY * runner.rival.difficulty) *
+      (1 - CLAIM_EASE * shaken) *
+      (1 - CLAIM_LIMP * runner.damage) *
+      (runner.shredded > 0 ? SHRED_SPEED_FRAC : 1);
     // Picking up speed the way the player's car does, so what a bend costs
     // them is not handed back on the far side of it.
     const pull = (REFERENCE_TOP_SPEED / ACCEL_TIME) * Math.max(0.05, 1 - (runner.speed / maxSpeed) ** 2);
-    runner.speed = Math.min(pace, runner.speed + pull * dt);
+    // Shoved past their own pace by a hit, they come back down to it rather
+    // than stopping dead in front of the car that did it. Flat tyres do stop it.
+    runner.speed =
+      runner.speed > pace && runner.shredded <= 0 ? Math.max(pace, runner.speed - pull * dt) : Math.min(pace, runner.speed + pull * dt);
     const from = { road: runner.road, way: directionOf(this.city, runner) };
     advanceAlong(this.city, runner, dt, (car, node) => this.away(car, node, player), TRAFFIC_LANE);
     if (runner.road !== from.road) {
@@ -161,12 +203,24 @@ export class CityClaim {
     const gap = Math.hypot(runner.x - player.x, runner.z - player.z);
     // The clock runs faster while they are out of reach, so losing them is
     // losing them rather than a slow walk back to the same distance.
-    this.left -= dt * (gap > CLAIM_LOSE_RANGE ? 3 : 1);
+    this.left -= dt * (gap > CLAIM_LOSE_RANGE ? CLAIM_LOSE_RATE : 1);
 
-    if (touching(player, runner)) {
-      const hurt = impactDamage(player, runner, maxSpeed, this.grid, CLAIM_TOUGHNESS);
-      runner.damage = Math.min(1, runner.damage + hurt);
+    this.sinceHit += dt;
+    if (this.sinceHit >= CLAIM_HIT_GAP && touching(player, runner)) {
+      const force = impactDamage(player, runner, maxSpeed, this.grid, CLAIM_TOUGHNESS);
+      if (force > 0) {
+        const hurt = Math.max(CLAIM_HIT_MIN, force) / (1 + CLAIM_HARDER * runner.rival.difficulty);
+        runner.damage = Math.min(1, runner.damage + hurt);
+        // Knocked on ahead, so a hit parts the two cars instead of driving
+        // one through the other, and there is something to line up again.
+        runner.speed = Math.max(runner.speed, Math.abs(player.speed) * 0.95);
+        this.left = Math.min(CLAIM_TIME, this.left + CLAIM_HIT_TIME);
+        this.sinceHit = 0;
+        this.justHit = true;
+      }
     }
+    // Whoever did it: a roadblock's share is carried over like yours.
+    this.hurt = { rank: runner.rival.rank, damage: runner.damage };
 
     if (runner.damage >= WRECKED) this.end('won');
     else if (this.left <= 0) this.end('lost');
@@ -208,6 +262,7 @@ export class CityClaim {
   private end(how: 'won' | 'lost'): void {
     this.state = how;
     this.hold = CLAIM_RESULT_HOLD;
+    if (how === 'won') this.hurt = null;
     this.justEnded = true;
     this.runner = null;
   }
