@@ -111,6 +111,7 @@ import {
   REPAIR_RANGE,
   REPAIR_FLASH,
   CLAIM_HEAT,
+  CLAIM_SHUNT_KEPT,
   CLAIM_TOUGHNESS,
   FIELD_SHAKEN_TIME,
   HEAT_LEVEL_COUNT,
@@ -644,6 +645,7 @@ export class CityWorld {
     for (const id of saved.story) this.story.seen.add(id);
     this.lessons.load(saved.lessons);
     this.beaten = saved.beaten;
+    if (saved.hurt) this.claim.hurt = { rank: saved.hurt[0], damage: saved.hurt[1] };
     this.drive(this.finds.car);
     this.spawn();
   }
@@ -1471,6 +1473,10 @@ export class CityWorld {
     if (this.race.justFinished) this.settleRace();
     this.runnerMeetsPolice();
     this.claim.update(dt, this, this.maxSpeed);
+    if (this.claim.justHit) {
+      this.speed *= CLAIM_SHUNT_KEPT;
+      this.crashFlash = 1;
+    }
     if (this.claim.justEnded) this.settleClaim();
     this.earn(dt);
     this.aim(dt);
@@ -1606,6 +1612,8 @@ export class CityWorld {
    */
   private settleClaim(): void {
     const rival = this.claim.rival;
+    // What they took is worth keeping even when they get away.
+    this.savedAt = -1;
     if (this.claim.state !== 'won' || !rival) return;
     this.claimCar(rival);
   }
@@ -1996,6 +2004,7 @@ export class CityWorld {
       story: [...this.story.seen],
       lessons: [...this.lessons.done],
       beaten: this.beaten,
+      hurt: this.claim.hurt ? [this.claim.hurt.rank, this.claim.hurt.damage] : null,
     });
   }
 

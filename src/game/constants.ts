@@ -2758,12 +2758,41 @@ export const REPAIR_FLASH = 2.5;
  * rather than a series of results, and what makes the takedown machinery from
  * #94 the point of the game rather than a thing you can do to traffic.
  */
-/** How long you have before they are gone. */
+/** How long you have before they are gone, and the most a hit can wind it back to. */
 export const CLAIM_TIME = 90;
-/** Beyond this and they have lost you; stay there and the clock runs out fast. */
+/** Seconds a hit puts back on the clock: a fight you are in does not time out. */
+export const CLAIM_HIT_TIME = 12;
+/** Beyond this and they have lost you; stay there and the clock runs out faster. */
 export const CLAIM_LOSE_RANGE = m(400);
+/**
+ * How much faster. Three left ten seconds to somebody who had been in the
+ * chase for a minute, which is less than it takes to turn round.
+ */
+export const CLAIM_LOSE_RATE = 2;
+/**
+ * They lift once they think they have shaken you: from `CLAIM_EASE_RANGE` out
+ * to `CLAIM_LOSE_RANGE` their pace falls by up to this much. Without it one
+ * missed junction was the end of a chase, since nobody averages much more
+ * through this city than they do.
+ */
+export const CLAIM_EASE = 0.35;
+export const CLAIM_EASE_RANGE = m(120);
 /** How much tougher their car is than a police cruiser. It is the prize. */
 export const CLAIM_TOUGHNESS = 2.6;
+/**
+ * What a hit is worth at the least, once it is hard enough to be a hit at all,
+ * and how much of it a better rival's car shrugs off per point of difficulty.
+ * What they take stays with them until the car is yours, so every hit counts
+ * and no rival can hold anybody for ever.
+ */
+export const CLAIM_HIT_MIN = 0.09;
+export const CLAIM_HARDER = 0.6;
+/** Seconds between two hits: one shunt is one hit, however long it rubs. */
+export const CLAIM_HIT_GAP = 0.4;
+/** What a hit leaves you of your speed. Theirs is thrown up to nearly yours. */
+export const CLAIM_SHUNT_KEPT = 0.8;
+/** How much of their pace a car on its last legs has lost. */
+export const CLAIM_LIMP = 0.4;
 /**
  * Their pace on a straight, as a fraction of *your* top speed. Always under 1.
  *
@@ -2773,7 +2802,9 @@ export const CLAIM_TOUGHNESS = 2.6;
  * and the ladder could not be climbed. Now they brake for a bend like a car
  * (`CLAIM_CORNER`), and this is only what they reach between two of them.
  */
-export const CLAIM_SPEED = 0.55;
+export const CLAIM_SPEED = 0.5;
+/** What the hardest rival adds to it. */
+export const CLAIM_SPEED_PER_DIFFICULTY = 0.08;
 /** The slowest a bend makes them, as a fraction of your top speed. */
 export const CLAIM_CORNER = 0.18;
 /** How far up the road from you they start. Enough to see them go. */
