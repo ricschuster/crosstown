@@ -8,8 +8,8 @@ updates:
       prefix: ci
 
   # Grouped so a bump of three.js and its types, or of the dev tooling, is one
-  # PR rather than several. Dependabot PRs are not armed by auto-merge.yml
-  # (it is scoped to the owner), so each one is merged by hand.
+  # PR rather than several. auto-merge-dependabot.yml arms
+  # each one, so it merges itself once CI passes.
   - package-ecosystem: npm
     directory: '/'
     schedule:

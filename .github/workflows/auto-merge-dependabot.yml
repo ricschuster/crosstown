@@ -4,14 +4,18 @@ name: Enable auto-merge (Dependabot)
 # runs cannot read (its secrets are a separate store). Dependabot's PRs
 # therefore sat open until armed by hand (#629-#635).
 #
-# pull_request_target gives a write token to a Dependabot run. It is safe here
-# because nothing in this job checks out or runs the PR's code: it only asks
-# GitHub to merge the PR once the required check ("build") passes, the same
-# gate as any other PR. The merge is made by github-actions, so it starts no
-# follow-on workflows; update-branches.yml still runs when any other PR lands.
+# This was pull_request_target until GitHub began blocking that event on public
+# repos by default (2026-12-02): every run was a startup_failure from then on.
+# Plain pull_request does the job. A Dependabot run gets a read-only token by
+# default, and the permissions block below raises it.
+#
+# Nothing here checks out or runs the PR's code: it only asks GitHub to merge
+# the PR once the required check ("checks") passes, the same gate as any other
+# PR. The merge is made by github-actions, so it starts no follow-on
+# workflows; update-branches.yml still runs when any other PR lands.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review]
 
 permissions:

@@ -32,7 +32,9 @@ where anyone reading the code would look for them.
 1. Branch from `main`: `type/short-description` (`feat/traffic`, `fix/offroad-decel`).
 2. Run `npm run typecheck` and `npm run test` before considering a change done.
 3. PR against `main`, linking the issue (`Closes #NN`). CI must pass.
-4. Squash-merge once green; `main` is protected and the `build` check gates it.
+4. Squash-merge once green; `main` is protected and the `checks` check gates it.
+   It gathers the other CI jobs; the full build and tests are skipped when a PR
+   changes only `*.md`.
 
 ### Ground rules
 
