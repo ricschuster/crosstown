@@ -86,8 +86,9 @@ export interface Box {
 }
 
 /**
- * The box a car is drawn in, from `carParts`'s own proportions: 1.9 times as
- * long as it is wide, and its roof is the glasshouse sitting on the body.
+ * The box an average car fills: 1.9 times as long as it is wide, and its roof
+ * is the glasshouse sitting on the body. One figure for every style, so that
+ * recordings compare; the bodies themselves are in `scene/carbodies.ts`.
  */
 export const CAR_BOX: Box = (() => {
   const w = CAR_WIDTH_WORLD;
