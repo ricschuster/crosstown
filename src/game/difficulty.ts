@@ -24,7 +24,7 @@ export const DIFFICULTY_WORDS: Record<Difficulty, { label: string; about: string
   },
   normal: {
     label: 'Normal',
-    about: 'Rivals race hard, and hold back a little if one keeps beating you.',
+    about: 'Rivals race hard. One who keeps beating you will hold back a little.',
   },
   hard: {
     label: 'Hard',
@@ -65,7 +65,9 @@ export interface Losses {
 
 /**
  * The safety net: a rival who has beaten you `EASE_AFTER` times holds back a
- * little on the next go, and a little more after each further one, to a cap.
+ * little on the next go, and a little more after each further one, to a cap,
+ * and their race calls one heat level less: from the middle of the ladder up,
+ * half the goes a slower driver loses are lost to the police.
  * Not on Hard, which is where somebody goes to be refused. The player is told
  * (`CityWorld.rivalEases`): help that is hidden is a game that is lying about
  * who won.
@@ -82,5 +84,11 @@ export function easeFor(difficulty: Difficulty, rival: Rival | null, losses: Los
 /** The terms of an event starting now. */
 export function termsFor(difficulty: Difficulty, ease = 0): Terms {
   const terms = TERMS[difficulty];
-  return { ...terms, field: terms.field * (1 - ease), target: terms.target * (1 - ease), runner: terms.runner * (1 - ease) };
+  return {
+    ...terms,
+    field: terms.field * (1 - ease),
+    target: terms.target * (1 - ease),
+    runner: terms.runner * (1 - ease),
+    heat: terms.heat - (ease > 0 ? 1 : 0),
+  };
 }

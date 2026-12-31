@@ -254,8 +254,8 @@ playtest measures it; tune there, not here. The world is handed the setting
 (`CityWorldOptions.difficulty`, then `main.ts` on every change) and an event
 copies its terms when it begins, so a change waits for the next one. It is a
 setting and not part of the save, and it never touches Rep. The safety net is
-in the same file: a rival who keeps winning holds back a little (`easeFor`),
-capped, not on Hard, and the HUD always says so.
+in the same file: a rival who keeps winning holds back a little (`easeFor`)
+and draws one heat level less, capped, not on Hard, and the HUD always says so.
 
 **Collectibles are city data, and the collection is not** (issue #93).
 Where the billboards and speed cameras stand is written down in

@@ -1076,7 +1076,7 @@ export class Hud {
     const rival = world.currentRival;
     if (!rival || world.rivalEases === 0) return [];
     return [
-      { text: `${world.rivalEases} losses to ${rival.name}: they will hold back a little`, size: SIZE.body, colour: COLOUR.good },
+      { text: `${world.rivalEases} losses to ${rival.name}: they and the police will hold back a little`, size: SIZE.body, colour: COLOUR.good },
     ];
   }
 
