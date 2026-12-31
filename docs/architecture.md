@@ -305,8 +305,7 @@ cooldown included, and during any event (`CityWorld.jumpRefused`).
 world: `CityView.setMode('paused')` steps nothing, draws nothing new and hushes
 the sound. `menu.ts` is the state of those menus with no DOM and no key codes,
 driven by six actions (up, down, left, right, select, back); `frontdoor.ts`
-draws it and turns keys and clicks into actions, and a gamepad needs only to
-call `FrontDoor.act` and `pause`. Only a bare address stops at the title:
+draws it and turns keys, clicks and `PadReader.action` into them. Only a bare address stops at the title:
 every query string is a tool's and goes straight in (`hasFrontDoor`), so a new
 tool that drives the page asks for `/?debug`. Settings are their own record
 (`settings.ts`), read through `onSettings`, and survive a reset save. The first
@@ -327,6 +326,18 @@ is volunteered - `TAB - map, legend and controls` - and it stops the first time
 the map is opened, because a timer either goes before a lost player has read it
 or nags one who is fine. The rule the legend has to keep holding: no two things
 share a colour *and* a shape.
+
+**A gamepad is a third answer to the same question.** `gamepad.ts` reads the
+pads once a frame, before the step, and `PadReader.pressed` answers under the
+same `ControlId` names as `TouchControls`. What it adds is how far: `steer`,
+`throttle` and `brake` on `InputState` are optional and only refine a boolean
+that is already set, so a key, a playtest and the driving baseline are exactly
+what they were. A part throttle settles at part of the top speed. A press that
+changes the screen is dead until it is let go (`forget`), a pad that vanishes
+while it is being played on pauses the game, and only the browser's "standard"
+mapping is read. `controls.ts` remembers which device was used last (`using`)
+and every line that names a control asks it (`controlName`), so new help text
+must never spell a key out.
 
 **Touch is one reading, not a second control path** (issue #89). The drive loop
 asks `held(id, ...keys)` and never learns whether the answer came from a key or

@@ -13,6 +13,8 @@ import { screenHeight } from './onscreen';
 import type { Hud } from './hud';
 import { QuickWheel } from '../quickwheel';
 import { TouchControls, CITY_BUTTONS, type ControlId } from '../touch';
+import { using } from '../controls';
+import { PadReader, rumble } from '../gamepad';
 import { GameAudio } from '../audio';
 import { daylightAt } from './daylight';
 import { AoPass } from './ao';
@@ -28,7 +30,7 @@ import { makeCar, CarPool, COP_BODY, trafficBody, setBrakeLights, setHalos } fro
 import { CityTrucks } from './trucks';
 import { RouteLines } from './routelines';
 import { carById, type CarBody } from '../cars';
-import type { CityWorld, InputState } from '../cityworld';
+import { steerOf, type CityWorld, type InputState } from '../cityworld';
 import {
   STEP,
   COP_UNITS,
@@ -237,6 +239,10 @@ export class CityView {
   private readonly wasDown = new Set<string>();
   /** On-screen controls, so Kestrel Bay can be driven on a phone (#89). */
   private touch: TouchControls | null = null;
+  private readonly pad = new PadReader();
+  /** Hears every reading of the gamepad, running or not, for whoever has menus to work. */
+  onPad: ((pad: PadReader) => void) | null = null;
+  private hurtWas = 0;
   /**
    * Sound in the city (#76).
    *
@@ -682,6 +688,7 @@ export class CityView {
       // WebAudio will not start without a gesture, and this is the first one
       // most players make. Safe to call repeatedly.
       this.audio.start();
+      using.device = 'keys';
       if (e.key.toLowerCase() === 'm') this.audio.toggleMute();
       // Tab holds the collection map open (#93), so it must not also walk the
       // browser's focus off the canvas.
@@ -799,6 +806,7 @@ export class CityView {
     // or another window, where nobody here hears it.
     this.held.clear();
     this.wasDown.clear();
+    this.pad.forget();
     this.dragging = false;
     this.accumulator = 0;
     this.audio.hush(mode === 'paused');
@@ -807,6 +815,28 @@ export class CityView {
   /** From a key or a click on a menu, which never reaches this class's own listeners. */
   wakeAudio(): void {
     this.audio.start();
+  }
+
+  /**
+   * Ask the browser for its gamepads, which is the only way to hear from one:
+   * there is no event for a button. Before the frame, so that a press which
+   * opens or closes a menu does it before anything is stepped.
+   */
+  private readPad(now: number): void {
+    let pads: readonly (Gamepad | null)[] = [];
+    try {
+      pads = navigator.getGamepads?.() ?? [];
+    } catch {
+      // Forbidden to an embedded page. The keys still work.
+    }
+    this.pad.read(pads, now);
+    if (this.pad.touched) {
+      using.device = 'pad';
+      using.padId = this.pad.id;
+      this.audio.start();
+    }
+    this.onPad?.(this.pad);
+    if (this.pad.lost && using.device === 'pad') using.device = 'keys';
   }
 
   /** Draw once more although nothing has moved, for a change that shows while paused. */
@@ -822,6 +852,7 @@ export class CityView {
     this.last = now;
 
     if (this.world) {
+      this.readPad(now / 1000);
       this.driveFrame(dt, this.world);
       return;
     }
@@ -944,11 +975,15 @@ export class CityView {
       return;
     }
     const title = this.mode === 'title';
-    // One reading of "is this control held", whether it came from a key or a
-    // thumb. Everything below asks this and nothing below knows which it was.
+    // One reading of "is this control held", whether it came from a key, a
+    // thumb or a gamepad. Everything below asks this and nothing below knows which it was.
     const touch = this.touch;
-    const held = (id: ControlId | null, ...keys: string[]) =>
-      keys.some((k) => this.held.has(k)) || (id !== null && touch !== null && touch.pressed(id));
+    const pad = this.pad;
+    const pushed = (id: ControlId, ...keys: string[]) =>
+      keys.some((k) => this.held.has(k)) || (touch !== null && touch.pressed(id));
+    // Not at the title: a menu takes its keys before they get here, but the pad
+    // is read in one place and its D-pad would work the Quick Menu behind.
+    const held = (id: ControlId, ...keys: string[]) => pushed(id, ...keys) || (!title && pad.pressed(id));
 
     const input: InputState = title ? NO_INPUT : {
       up: held('up', 'w', 'arrowup'),
@@ -958,6 +993,15 @@ export class CityView {
       nitro: held('nitro', 'shift'),
       confirm: held('confirm', 'enter', ' '),
     };
+    // How far, when it is only the pad asking. A key is all the way, so with
+    // one down as well there is nothing for a stick to add.
+    if (!title) {
+      if (pad.steer !== 0 && !pushed('left', 'a', 'arrowleft') && !pushed('right', 'd', 'arrowright')) {
+        input.steer = pad.steer;
+      }
+      if (pad.throttle > 0 && !pushed('up', 'w', 'arrowup')) input.throttle = pad.throttle;
+      if (pad.brake > 0 && !pushed('down', 's', 'arrowdown')) input.brake = pad.brake;
+    }
 
     if (input.confirm && !this.confirmWas) this.director.skipFlyover();
     this.confirmWas = input.confirm;
@@ -969,6 +1013,12 @@ export class CityView {
     while (this.accumulator >= STEP) {
       world.step(STEP, input);
       this.accumulator -= STEP;
+    }
+    // Damage is the one number every kind of hit ends up in.
+    const hurtBy = world.damage - this.hurtWas;
+    this.hurtWas = world.damage;
+    if (hurtBy > 0.002 && using.device === 'pad' && !title) {
+      rumble(navigator.getGamepads()[pad.index], 0.25 + hurtBy * 6);
     }
 
     // A car with a different body is a different mesh, not a repaint (#434).
@@ -995,7 +1045,7 @@ export class CityView {
     this.motion.update(dt, {
       speed: world.speed,
       heading: world.heading,
-      steer: (input.right ? 1 : 0) - (input.left ? 1 : 0),
+      steer: steerOf(input),
       airborne: world.airborne,
       maxSpeed: world.maxSpeed,
     });
@@ -1030,7 +1080,7 @@ export class CityView {
     // rest of it is. Held rather than toggled, so it cannot be left up.
     if (this.hud) this.hud.showMap = held('map', 'tab');
     world.lessons.map(held('map', 'tab'));
-    if (held(null, 'h')) world.lessons.skip();
+    if (held('skip', 'h')) world.lessons.skip();
     if (this.hud) this.hud.flyover = this.director.mode === 'flyover';
     this.quickWheel(world, held);
 
@@ -1391,7 +1441,7 @@ export class CityView {
    */
   private quickWheel(
     world: CityWorld,
-    held: (id: ControlId | null, ...keys: string[]) => boolean,
+    held: (id: ControlId, ...keys: string[]) => boolean,
   ): void {
     // Edges, not levels: a key held for a fifth of a second is one press.
     const edge = (name: string, down: boolean) => {
@@ -1401,10 +1451,10 @@ export class CityView {
       return down && !was;
     };
 
-    if (edge('l', held(null, 'l'))) this.wheel.right(world);
-    if (edge('j', held(null, 'j'))) this.wheel.left();
-    if (edge('i', held(null, 'i'))) this.wheel.move(world, -1);
-    if (edge('k', held(null, 'k'))) this.wheel.move(world, 1);
+    if (edge('l', held('quick:in', 'l'))) this.wheel.right(world);
+    if (edge('j', held('quick:out', 'j'))) this.wheel.left();
+    if (edge('i', held('quick:up', 'i'))) this.wheel.move(world, -1);
+    if (edge('k', held('quick:down', 'k'))) this.wheel.move(world, 1);
 
     // By thumb (#89): the menu button opens and closes it, a row is a tap on
     // it, and the path at the top is the way back. The HUD publishes where it
