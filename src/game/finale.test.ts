@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CityWorld } from './cityworld';
 import { CARS } from './cars';
+import { eventsFor } from './carevents';
 import { CAR_RADIUS, FINALE_HOLD, STEP, STORY_HOLD } from './constants';
 import { FINALE_SEEN, leftToDo } from './finale';
 import { RIVALS } from './rivals';
@@ -116,9 +117,20 @@ describe('the end of the ladder', { timeout: 30_000 }, () => {
   });
 
   it('counts what is left, and says so when nothing is', () => {
-    const none = { rivals: 10, rep: 1, cars: [3, 3], boards: [5, 5], cameras: [2, 2], events: [9, 9] } as const;
+    const none = { rivals: 10, rep: 1, cars: [3, 3], boards: [5, 5], cameras: [2, 2], routes: [9, 9] } as const;
     const totals = { ...none, cars: [2, 3], boards: [1, 5] } as unknown as Parameters<typeof leftToDo>[0];
     expect(leftToDo(totals)).toBe('Still out there: 1 car to find and 4 boards to smash.');
     expect(leftToDo(none as unknown as Parameters<typeof leftToDo>[0])).toContain('nothing left');
+  });
+
+  it('counts a race once, whichever cars have won it', () => {
+    const world = new CityWorld(undefined, { traffic: false, police: false });
+    const routes = world.city.routes;
+    expect(world.finaleTotals.routes).toEqual([0, routes.length]);
+    for (const car of [CARS[0], CARS[1]]) {
+      const event = eventsFor(car, routes).find((e) => e.route === routes[0])!;
+      world.results.set(event.id, 1);
+    }
+    expect(world.finaleTotals.routes).toEqual([1, routes.length]);
   });
 });
