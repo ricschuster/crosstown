@@ -17,8 +17,14 @@
     <main>
       <div class="stage">
         <canvas id="game"></canvas>
-        <p class="loading">Building Kestrel Bay...</p>
-        <noscript><p class="loading">Crosstown is a JavaScript game, and JavaScript is switched off here.</p></noscript>
+        <div class="menu title loading">
+          <div class="card">
+            <h1>CROSSTOWN</h1>
+            <p role="status">Fetching the game</p>
+            <div class="bar"><span class="fill"></span></div>
+            <noscript><p class="warn">Crosstown is a JavaScript game, and JavaScript is switched off here.</p></noscript>
+          </div>
+        </div>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -81,11 +81,10 @@ main:fullscreen .stage {
   box-shadow: none;
 }
 
-/* The menus, the loading line and the failure messages. The HUD's language:
+/* The menus, the loading screen and the failure messages. The HUD's language:
    a dark plate, white text, cyan for where you are, amber for a warning. */
 .menu,
-.failure,
-.loading {
+.failure {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -96,12 +95,6 @@ main:fullscreen .stage {
 
 .menu[hidden] {
   display: none;
-}
-
-.loading {
-  display: grid;
-  place-items: center;
-  color: rgba(255, 255, 255, 0.62);
 }
 
 .menu {
@@ -223,6 +216,22 @@ main:fullscreen .stage {
   display: block;
   height: 100%;
   background: #7fe3ff;
+}
+
+/* Until there is a city to show: the title, over nothing. */
+.menu.loading {
+  background: linear-gradient(90deg, #080c12 0%, #12161d 75%);
+}
+
+.loading .bar {
+  width: 100%;
+}
+
+/* Scaled rather than widened, so it can move while the page is busy. */
+.loading .fill {
+  transform: scaleX(0.02);
+  transform-origin: left;
+  transition: transform 0.3s ease-out;
 }
 
 .card .note {

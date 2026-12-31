@@ -1,4 +1,5 @@
 import type { Plugin } from 'vite';
+import { runnerImport } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
 // @ts-ignore Node's types are not a dependency, and one call does not earn them one.
 import { execSync } from 'node:child_process';
@@ -72,6 +73,48 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * Generate Kestrel Bay once, here, and ship it (ADR-0014).
+ *
+ * Every visitor used to generate the same city for themselves, which was
+ * nearly all of the wait. The file is made fresh by every build and never
+ * checked in, so it cannot disagree with `generate.ts`, and it is named after
+ * its contents like everything else the build emits, so the service worker
+ * above precaches it without being told.
+ *
+ * The page carries a preload link to it, which starts the download alongside
+ * the script instead of after it, and is also how `main.ts` finds it.
+ */
+function shippedCity(): Plugin {
+  let size = 0;
+  return {
+    name: 'crosstown-shipped-city',
+    apply: 'build',
+    async buildStart() {
+      const from = <T>(path: string) => runnerImport<T>(path, { configFile: false, logLevel: 'error' });
+      const [{ module: made }, { module: packed }, { module: constants }] = await Promise.all([
+        from<typeof import('./src/game/city/generate')>('./src/game/city/generate.ts'),
+        from<typeof import('./src/game/city/pack')>('./src/game/city/pack.ts'),
+        from<typeof import('./src/game/constants')>('./src/game/constants.ts'),
+      ]);
+      const bytes = packed.packCity(made.generateCity(constants.CITY_SEED));
+      const zipped = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const source = new Uint8Array(await new Response(zipped).arrayBuffer());
+      size = source.length;
+      this.emitFile({ type: 'asset', name: 'kestrel-bay.bin', source });
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { bundle }) {
+        const file = Object.keys(bundle ?? {}).find((name) => name.includes('kestrel-bay'));
+        if (!file) throw new Error('The build made no city');
+        const attrs = { id: 'city', rel: 'preload', as: 'fetch', crossorigin: '', href: `./${file}`, 'data-size': `${size}` };
+        return [{ tag: 'link', attrs, injectTo: 'head' }];
+      },
+    },
+  };
+}
+
 /** A short, stable digest of a string. Not a security hash; a cache name. */
 function hash(text: string): string {
   let value = 0x811c9dc5;
@@ -131,7 +174,17 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(version),
     __APP_COMMIT__: JSON.stringify(commit()),
   },
-  plugins: [serviceWorker()],
+  plugins: [shippedCity(), serviceWorker()],
+  build: {
+    rolldownOptions: {
+      treeshake: {
+        // The city's modules only define things. Saying so lets the bundler
+        // drop the generator, and the tables of props it reads, from a game
+        // that is sent the finished city.
+        moduleSideEffects: (id) => !id.includes('/src/game/city/'),
+      },
+    },
+  },
   test: {
     // A save now survives within a process (#101), which is right for a tab
     // and wrong for a test runner. This gives every test a fresh one.

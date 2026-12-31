@@ -99,8 +99,8 @@ built yet does nothing. `npm run looksheet` and `npm run looktime` use them.
 
 The build is a progressive web app: open it, install it from the browser's menu
 and it runs in its own window, offline, with no address bar. Everything it
-needs is precached on first load - the whole game is static files, and the city
-is generated from a seed rather than downloaded.
+needs is precached on first load - the whole game is static files, the city
+included, which the build generates from its seed.
 
 Saves go through a small storage adapter: the browser's own storage here, a
 file in the user's app data directory once there is a desktop shell to put one

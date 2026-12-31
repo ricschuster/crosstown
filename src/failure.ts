@@ -42,6 +42,7 @@ export function errorLine(error: unknown): string {
 /** Say it, over whatever is on the stage. Only the first failure: the rest are its echoes. */
 export function showFailure(stage: HTMLElement, kind: Failure, error?: unknown): void {
   if (stage.querySelector('.failure')) return;
+  stage.querySelector('.loading')?.remove(); // whatever was coming, it is not now
   const words = failureWords(kind);
   const panel = document.createElement('div');
   panel.className = 'failure';
