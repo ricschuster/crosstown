@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SceneSamples } from './scenesamples';
 import { TyreSmoke } from './smoke';
 import { CarMotion, poseWheels, tyreRadius } from './carmotion';
 import { AirDust } from './airdust';
@@ -20,7 +21,8 @@ import { AoPass } from './ao';
 import { CAR_PAINT } from './carshape';
 import { makeGradePass, setGradeHour } from './grade';
 import { fillWithoutReflections } from './lightmodel';
-import { onSettings } from '../settings';
+import { Governor, guessQuality, QUALITY, type QualityLevel, type QualitySpec } from './quality';
+import { onSettings, type Quality } from '../settings';
 import { DEFAULT_LOOK, type Look } from './look';
 import { Cityscape } from './cityscape';
 import { compensateForGrade, loadKestrelModel, wearPaint } from './glbcar';
@@ -55,9 +57,10 @@ export type ViewMode = 'driving' | 'title' | 'paused';
 
 const NO_INPUT: InputState = { up: false, down: false, left: false, right: false, nitro: false, confirm: false };
 
-/** Half-width of the sun shadow frustum, and its map's side in texels (#580). */
+/** Half-width of the sun shadow frustum (#580); its map's side is in `quality.ts`. */
 const SHADOW_REACH = 220 * M;
-const SHADOW_MAP = 4096;
+/** How far the view moves before the city is culled again, and the slack that allows it. */
+const CULL_STEP = 40 * M;
 
 /**
  * A camera you can fly around Kestrel Bay with (#84).
@@ -171,7 +174,24 @@ export class CityView {
    * aerial view still scales it up with height.
    */
   private readonly fogNear: number;
-  private readonly fogFar: number;
+  private fogFar: number;
+  /** What the picture may cost; see `quality.ts`. */
+  private spec: QualitySpec = QUALITY.high;
+  private level: QualityLevel = 'high';
+  /** Only while the setting is `auto`. */
+  private governor: Governor | null = null;
+  private size = { width: 1, height: 1 };
+  private readonly ao: AoPass;
+  private readonly samples = new SceneSamples();
+  /** Culling: where it was last done, and whether it is due whatever moved. */
+  private readonly culledAt = new THREE.Vector3();
+  private readonly culledCentre = new THREE.Vector3();
+  private readonly culledSun = new THREE.Vector3();
+  private cullDue = true;
+  /** With `shadowsHeld`: the shadow map has to be drawn again. */
+  private shadowDue = true;
+  private readonly heldCentre = new THREE.Vector3();
+  private readonly heldSun = new THREE.Vector3();
   /** How lit the streets are, so the cars can be told every frame (#221). */
   private lamps = 0;
 
@@ -267,7 +287,7 @@ export class CityView {
       logarithmicDepthBuffer: true,
       outputBufferType: THREE.HalfFloatType,
     });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.spec.pixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Up from 1.25 (#75). ACES rolls the highlights off on its own, so a
     // brighter exposure gives sunlight rather than a clipped white sky.
@@ -298,7 +318,7 @@ export class CityView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+    this.sun.shadow.mapSize.setScalar(this.spec.shadowMap);
     const shadowCam = this.sun.shadow.camera;
     shadowCam.left = shadowCam.bottom = -SHADOW_REACH;
     shadowCam.right = shadowCam.top = SHADOW_REACH;
@@ -358,11 +378,8 @@ export class CityView {
       BLOOM_RADIUS,
       BLOOM_THRESHOLD,
     );
-    this.renderer.setEffects([
-      new AoPass(this.camera),
-      this.bloom,
-      this.gradePass,
-    ]);
+    this.ao = new AoPass(this.camera);
+    this.renderer.setEffects([this.samples, this.ao, this.bloom, this.gradePass]);
 
     this.look('aerial');
     this.listen(canvas);
@@ -377,7 +394,16 @@ export class CityView {
     this.world = world;
     this.hud = hud;
     this.car.visible = true;
-    onSettings((settings) => this.audio.setLevels(settings));
+    let asked: Quality | null = null;
+    onSettings((settings) => {
+      this.audio.setLevels(settings);
+      // Only when it changed: a volume must not start `auto` over.
+      if (settings.quality === asked) return;
+      asked = settings.quality;
+      // In dev `auto` is `high`: a tool's picture must not depend on how busy
+      // the machine is.
+      this.setQuality(import.meta.env.DEV && asked === 'auto' ? 'high' : asked);
+    });
 
     // Bound to the HUD canvas rather than the WebGL one: the HUD is the layer
     // the buttons are drawn on, and hit-testing has to happen in the same
@@ -686,6 +712,7 @@ export class CityView {
   }
 
   resize(width: number, height: number): void {
+    this.size = { width, height };
     this.stale = true;
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
@@ -693,6 +720,83 @@ export class CityView {
     // The bloom buffers are a blur, not detail: at half size they cost a
     // quarter as much and look the same.
     this.bloom.setSize(width * BLOOM_SCALE, height * BLOOM_SCALE);
+  }
+
+  /** The level being drawn now, which under `auto` can be lower than it began. */
+  get quality(): QualityLevel {
+    return this.level;
+  }
+
+  /**
+   * Change the quality, live. `auto` guesses from the graphics chip and then
+   * steps down if the frames come slowly.
+   */
+  setQuality(quality: Quality): void {
+    const level = quality === 'auto' ? guessQuality(this.gpuName()) : quality;
+    this.governor = quality === 'auto' ? new Governor(level) : null;
+    this.apply(level);
+  }
+
+  private gpuName(): string {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  }
+
+  private apply(level: QualityLevel): void {
+    if (level === this.level) return;
+    this.level = level;
+    const spec = (this.spec = QUALITY[level]);
+    this.fogFar = spec.fogFar * M;
+
+    const shadow = this.sun.shadow;
+    if (shadow.mapSize.x !== spec.shadowMap) {
+      shadow.map?.dispose();
+      shadow.map = null;
+      shadow.mapSize.setScalar(spec.shadowMap);
+    }
+    this.renderer.shadowMap.autoUpdate = !spec.shadowsHeld;
+    this.shadowDue = true;
+    // Flag every mesh again: what may cast depends on `shadowsHeld`.
+    this.scene.traverse((o) => {
+      if (o.userData.shadowFlagged && !o.userData.culled) o.userData.shadowFlagged = false;
+    });
+    this.shadowFlagTick = 0;
+
+    this.renderer.setEffects([
+      this.samples,
+      ...(spec.ao ? [this.ao] : []),
+      ...(spec.bloom ? [this.bloom] : []),
+      this.gradePass,
+    ]);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, spec.pixelRatio));
+    this.resize(this.size.width, this.size.height);
+    this.cullDue = true;
+  }
+
+  /**
+   * Repack the city's instances when the view has moved on (`instanceculler.ts`).
+   * The slack is what lets a repack hold until the next one is due.
+   */
+  private cull(): void {
+    const at = this.camera.position;
+    const moved =
+      Math.hypot(at.x - this.culledAt.x, at.z - this.culledAt.z) > CULL_STEP ||
+      this.sun.target.position.distanceToSquared(this.culledCentre) > CULL_STEP * CULL_STEP ||
+      this.sunDir.dot(this.culledSun) < 0.99995;
+    if (!moved && !this.cullDue) return;
+    this.cullDue = false;
+    this.culledAt.copy(at);
+    this.culledCentre.copy(this.sun.target.position);
+    this.culledSun.copy(this.sunDir);
+    // From high up the haze is pushed back (`fog.far` below), so the reach is too.
+    const fog = this.scene.fog as THREE.Fog;
+    this.cityscape.setPieces.cull({
+      x: at.x,
+      z: at.z,
+      reach: Math.max(this.spec.reach * M, this.spec.reach === Infinity ? 0 : fog.far) + CULL_STEP,
+      shadow: { centre: this.culledCentre, right: this.shadowRight, up: this.shadowUp, reach: SHADOW_REACH + 2 * CULL_STEP },
+    });
   }
 
   /** Drive, sit at the title, or stop (`ViewMode`). */
@@ -743,6 +847,7 @@ export class CityView {
   /** Fly, then draw. Speed scales with height, so the whole map is reachable. */
   frame(): void {
     const now = performance.now();
+    if (this.governor?.frame((now - this.last) / 1000)) this.apply(this.governor.level);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
 
@@ -784,6 +889,8 @@ export class CityView {
 
     this.aim();
     this.shadows();
+    this.cull();
+    this.samples.want(this.spec.samples);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -795,7 +902,6 @@ export class CityView {
    */
   private shadows(): void {
     if (++this.shadowFlagTick % 60 === 1) this.flagMeshes();
-    if (!this.sun.castShadow) return;
     const dir = this.sunDir;
     const cam = this.camera;
     const fwd = cam.getWorldDirection(this.shadowTmp);
@@ -804,8 +910,17 @@ export class CityView {
     const centre = this.shadowCentre.copy(cam.position);
     centre.y = 0;
     centre.addScaledVector(fwd, SHADOW_REACH * 0.55);
+    if (this.spec.shadowsHeld) {
+      const still = centre.distanceToSquared(this.heldCentre) < CULL_STEP * CULL_STEP && dir.dot(this.heldSun) > 0.99995;
+      if (still && !this.shadowDue) return;
+      this.heldCentre.copy(centre);
+      this.heldSun.copy(dir);
+      this.shadowDue = false;
+      this.cullDue = true;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     // Light-space grid: project onto the two axes perpendicular to the sun.
-    const texel = (2 * SHADOW_REACH) / SHADOW_MAP;
+    const texel = (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
     const up = Math.abs(dir.y) > 0.99 ? this.shadowX.set(1, 0, 0) : this.shadowX.set(0, 1, 0);
     const right = this.shadowRight.crossVectors(up, dir).normalize();
     const above = this.shadowUp.crossVectors(dir, right).normalize();
@@ -829,11 +944,14 @@ export class CityView {
         mat.envMap = this.envMap;
         mat.needsUpdate = true;
       }
-      if (!this.sun.castShadow || mesh.userData.shadowFlagged) return;
+      if (mesh.userData.shadowFlagged) return;
       mesh.userData.shadowFlagged = true;
+      let root: THREE.Object3D | null = mesh;
+      while (root && root !== this.cityscape.group) root = root.parent;
+      const standing = root !== null;
       if (mat instanceof THREE.ShaderMaterial || mat instanceof THREE.MeshBasicMaterial) return;
       if (mat.transparent) return;
-      mesh.castShadow = true;
+      mesh.castShadow = !this.spec.shadowsHeld || standing;
       mesh.receiveShadow = true;
     });
   }
@@ -1124,6 +1242,8 @@ export class CityView {
     this.dust?.update(dt, this.camera.position, this.sun.intensity);
     this.skyDome.position.copy(this.camera.position);
     this.shadows();
+    this.cull();
+    this.samples.want(this.spec.samples);
     this.renderer.render(this.scene, this.camera);
     if (!title) this.hud?.draw(world);
     this.stale = false;
