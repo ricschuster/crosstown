@@ -12,12 +12,10 @@
 // billboards or jumps, so it owns only the starter, what it happens to pass
 // and what it takes off a rival. Its Rep is a floor and its hours a ceiling.
 //
-// The race field is not solid unless `--solid` is given, the same allowance
-// `citylap` makes. The reference driver will not pass a car that is only a
-// little slower than it, so with a solid field it follows the back of the pack
-// round for the whole race at any skill and measures nothing but that. The
-// field moves over for a person (`FIELD_YIELD_RANGE`). Whether a pack can be
-// passed is for a hand on the keys to say; this tool cannot.
+// The race field is solid, as it is for a player: the driver takes the middle
+// of the road, which the field gives up as you come up behind it. `--ghost`
+// drives through it instead, to tell a pack that cannot be passed from a race
+// that cannot be won.
 //
 // Usage:
 //   npm run ladder                       # an expert (0.85), seed 1
@@ -49,7 +47,7 @@ const { CARS } = await server.ssrLoadModule('/src/game/cars.ts');
 const { routeTo } = await server.ssrLoadModule('/src/game/city/navigate.ts');
 
 const NONE = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
-const world = freshWorld({ drift: false, fieldBodies: process.argv.includes('--solid') });
+const world = freshWorld({ drift: false, fieldBodies: !process.argv.includes('--ghost') });
 let clock = 0;
 let busts = 0;
 let seed = SEED * 100;
@@ -117,6 +115,16 @@ function settle() {
   while (world.busted || world.race.state !== 'idle' || world.claim.state !== 'idle') world.step(K.STEP, NONE);
   const best = CARS.filter((c) => world.finds.owned.has(c.id)).sort((a, b) => b.topSpeed - a.topSpeed)[0];
   if (best && best.id !== world.car.id) world.drive(best);
+  // And the parts this car has earned, the best of each slot first.
+  const slots = new Set();
+  for (const part of ['turbo', 'block', 'track-tyres', 'reinflatables', 'short-gears', 'long-gears', 'splitter', 'low-drag']) {
+    const have = world.finds.unlocked(world.car.id);
+    const mod = have.find((m) => m.id === part);
+    if (!mod || slots.has(mod.slot)) continue;
+    slots.add(mod.slot);
+    if (!world.finds.isFitted(world.car.id, part)) world.finds.toggle(world.car.id, part);
+  }
+  if (slots.size) world.drive(world.car);
   if (world.damage < 0.3 && world.police.state === 'clear') return;
   const shop = [...world.city.repairs].sort((a, b) => gap(a.at) - gap(b.at))[0];
   driveTo(shop.at, K.REPAIR_RANGE * 0.8, 240);

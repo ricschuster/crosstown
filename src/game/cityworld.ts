@@ -54,6 +54,7 @@ import {
   LAND_SPEED_KEPT,
   HIT_SPEED_KEPT,
   SHUNT_SPEED_KEPT,
+  REAR_SHUNT_KEPT,
   SIM_SEED,
   CITY_BUST_HOLD,
   RIDE_RATE,
@@ -2061,7 +2062,9 @@ export class CityWorld {
       if (!this.droveInto(car)) continue;
       const body = { ...car, road: this.onRoad ?? this.city.roads[0], t: 0, forward: true };
       const hurt = impactDamage(this, body, this.maxSpeed, this.grid, CLAIM_TOUGHNESS);
-      this.speed *= SHUNT_SPEED_KEPT;
+      // By how square it is: a brush along a wing in passing is not a shunt.
+      const square = noseOn(this, car) ** 2;
+      this.speed *= 1 - (1 - SHUNT_SPEED_KEPT) * square;
       this.takeDamage(impactDamage(this, body, this.maxSpeed, null, CLAIM_TOUGHNESS) * DAMAGE_SHARE);
       this.crashFlash = 1;
       car.damage = Math.min(1, car.damage + hurt);
@@ -2116,11 +2119,16 @@ export class CityWorld {
       const enforcer = cop.role === 'enforcer';
       const toughness = enforcer ? unit.scale * ENFORCER_TOUGHNESS : unit.scale;
       const hurt = impactDamage(this, cop, this.maxSpeed, this.grid, toughness);
+      const mine = this.droveInto(cop);
+      // By how square it is, or stepping round an Enforcer late enough to
+      // brush its wing stops you as dead as meeting it nose to nose.
+      const kept = enforcer ? ENFORCER_SPEED_KEPT : mine ? SHUNT_SPEED_KEPT : REAR_SHUNT_KEPT;
       this.hit(
         cop,
         hurt,
         impactDamage(this, cop, this.maxSpeed, null, toughness),
-        enforcer ? ENFORCER_SPEED_KEPT : SHUNT_SPEED_KEPT,
+        1 - (1 - kept) * noseOn(this, cop) ** 2,
+        mine || enforcer,
       );
       // Hitting the police needs no witness: they were there (#177). What it
       // does *not* do is add heat every step of contact - that is what the
@@ -2262,7 +2270,7 @@ export class CityWorld {
    * cost the player 29% of their own. Ramming is supposed to favour the
    * rammer; this is what makes it do so.
    */
-  private hit(car: GraphCar, damage: number, mine: number, speedKept: number): void {
+  private hit(car: GraphCar, damage: number, mine: number, speedKept: number, shoved = true): void {
     this.speed *= speedKept;
     // A share of what you dealt comes back. Ramming favours the rammer, which
     // is what makes a takedown a thing worth doing rather than a trade.
@@ -2270,7 +2278,9 @@ export class CityWorld {
     this.crashFlash = 1;
     car.damage = Math.min(1, car.damage + damage);
     car.speed *= 0.4;
-    car.t = Math.min(1, car.t + (CAR_RADIUS * 2) / Math.max(1, car.road.length));
+    // Not one that ran into you: shoved on along its road it came through the
+    // car it had hit and stopped dead in front of it.
+    if (shoved) car.t = Math.min(1, car.t + (CAR_RADIUS * 2) / Math.max(1, car.road.length));
   }
 
   /**
@@ -2681,6 +2691,13 @@ function intoBlock(block: Roadblock, car: { x: number; z: number; y: number }): 
   if (Math.abs(through) > ROADBLOCK_REACH || Math.abs(along) > block.half) return null;
   if (block.gap !== null && Math.abs(along - block.gap) < ROADBLOCK_GAP - CAR_RADIUS) return null;
   return along;
+}
+
+/** How squarely one car's nose is on another, 0 for a graze to 1 for dead ahead. */
+function noseOn(car: { x: number; z: number; heading: number }, other: { x: number; z: number }): number {
+  const dx = other.x - car.x;
+  const dz = other.z - car.z;
+  return Math.abs(Math.sin(car.heading) * dx + Math.cos(car.heading) * dz) / Math.max(1, Math.hypot(dx, dz));
 }
 
 /**

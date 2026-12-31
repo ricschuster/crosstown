@@ -48,6 +48,7 @@ import {
   ENFORCER_MIN_LEVEL,
   ENFORCER_SPAWN,
   ENFORCER_INTERVAL,
+  ENFORCER_ACROSS,
   SPIKE_MIN_LEVEL,
   SPIKE_MAX,
   SPIKE_INTERVAL,
@@ -95,6 +96,8 @@ export interface Cop extends GraphCar {
    * timer, the budget, eyes-on - skips them.
    */
   role: 'chase' | 'enforcer' | 'patrol';
+  /** Where across the road an Enforcer has got to, following your line. */
+  across?: number;
   /**
    * How far this unit has come off the road to follow you (#220).
    *
@@ -402,7 +405,7 @@ export class CityPolice {
       // Off the road after you, if that is where you went (#220).
       if (this.cutsCorner(cop, player, dt)) continue;
 
-      const lane = cop.role === 'enforcer' ? this.aimingLane(cop, player) : TRAFFIC_LANE;
+      const lane = cop.role === 'enforcer' ? this.aimingLane(cop, player, dt) : TRAFFIC_LANE;
       advanceAlong(this.city, cop, dt, (c, node) => this.toward(c, node, player), lane);
     }
 
@@ -1354,9 +1357,10 @@ export class CityPolice {
    * Offsets are measured across the road from its centreline, so this is the
    * player's own distance off that centreline, clamped to the carriageway. The
    * effect is that the thing coming at you tracks across the road as you move,
-   * and the only way past it is to move late.
+   * and the only way past it is to move late - later than `ENFORCER_ACROSS`
+   * lets it answer.
    */
-  private aimingLane(cop: Cop, player: Chased): number {
+  private aimingLane(cop: Cop, player: Chased, dt: number): number {
     const a = this.city.nodes[cop.road.a].pos;
     const b = this.city.nodes[cop.road.b].pos;
     const from = cop.forward ? a : b;
@@ -1368,7 +1372,11 @@ export class CityPolice {
     // `placeOnRoad` offsets along (-heading.z, heading.x), so measure there.
     const offset = (player.x - centreX) * -heading.z + (player.z - centreZ) * heading.x;
     const limit = cop.road.width / 2;
-    return Math.max(-limit, Math.min(limit, offset));
+    const want = Math.max(-limit, Math.min(limit, offset));
+    const step = ENFORCER_ACROSS * dt;
+    const at = Math.max(-limit, Math.min(limit, cop.across ?? TRAFFIC_LANE));
+    cop.across = at + Math.max(-step, Math.min(step, want - at));
+    return cop.across;
   }
 
   /**

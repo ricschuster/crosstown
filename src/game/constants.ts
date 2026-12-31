@@ -1709,6 +1709,12 @@ export const SIM_SEED = 0x5eed1;
 export const TRAFFIC_GAP = m(14);
 /** Speed kept after hitting a traffic car - a shunt, not a wall. */
 export const SHUNT_SPEED_KEPT = 0.55;
+/**
+ * And when they ran into the back of you. A shove from behind does not stop a
+ * car: it used to cost the same as hitting a wall of traffic, so one cruiser
+ * on your bumper halved your speed every time it touched you.
+ */
+export const REAR_SHUNT_KEPT = 0.92;
 
 /**
  * The pursuit in world space (#87). The track version measures everything as a
@@ -2199,6 +2205,13 @@ export const ENFORCER_MIN_LEVEL = 3;
 /** How far ahead one comes in, and how long between them. */
 export const ENFORCER_SPAWN = m(300);
 export const ENFORCER_INTERVAL = 11;
+/**
+ * How fast one can move across the road to stay on your line, per second. It
+ * used to be on it every step, wherever you went, so moving late - the one way
+ * past there is meant to be - did nothing, and every one that came at you was
+ * a head-on. A car at racing speed crosses the road about three times as fast.
+ */
+export const ENFORCER_ACROSS = m(3.5);
 /** Speed the player keeps after being hit by one. It is meant to end you. */
 export const ENFORCER_SPEED_KEPT = 0.12;
 /** How much of a hit it shrugs off, on top of its size. It is built for this. */
@@ -2585,6 +2598,13 @@ export const FIELD_LANE = m(3.2);
  * away from you could move into the car beside it.
  */
 export const FIELD_LANE_OPEN = m(6);
+/**
+ * And up to this far for somebody off the middle, keeping `FIELD_CLEAR` of
+ * them. Open is a gap two metres wide to hit at racing speed: a car a little
+ * off the middle clipped one wing after another all the way up the pack.
+ */
+export const FIELD_LANE_WIDEST = m(8);
+export const FIELD_CLEAR = m(6);
 export const FIELD_YIELD_RANGE = m(45);
 export const FIELD_LANE_EASE = m(4);
 /**

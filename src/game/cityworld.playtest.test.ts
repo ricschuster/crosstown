@@ -1666,6 +1666,9 @@ describe('enforcers', () => {
     // Now the other side of the road.
     world.x = a.x + (b.x - a.x) * 0.3 + hz * 5 * M;
     world.z = a.z + (b.z - a.z) * 0.3 - hx * 5 * M;
+    // Not at once: moving late is the way past one, so it has to take time.
+    world.police.update(STEP, world, world.maxSpeed);
+    expect(Math.abs(lateral(enforcer) - enforcerLeft)).toBeLessThan(0.5 * M);
     for (let t = 0; t < 0.5; t += STEP) world.police.update(STEP, world, world.maxSpeed);
 
     // The Enforcer moved across with the car; the chaser did not move at all.
@@ -2594,6 +2597,41 @@ describe.skipIf(!HAS_ROUTES)('circuits', () => {
     expect(world.rep.recent.some((a) => a.reason === 'raceWin')).toBe(true);
     expect(world.claim.state).toBe('running');
     expect(world.beaten).toBe(before);
+  });
+});
+
+/** What a touch from the police costs, by where it lands. */
+describe('a cruiser on the bumper', () => {
+  const touched = (dx: number, dz: number, speed: number, role: 'chase' | 'enforcer', heading: number) => {
+    const world = new CityWorld(undefined, { traffic: false });
+    world.step(STEP, NONE);
+    world.heading = 0;
+    world.speed = world.maxSpeed * 0.5;
+    const cop = {
+      road: world.city.roads[0], t: 0.5, forward: true, speed: world.maxSpeed * speed, damage: 0,
+      x: world.x + dx * M, z: world.z + dz * M, y: world.y, heading,
+      kind: 'cruiser' as const, role, offRoad: 0,
+    };
+    world.police.cops.length = 0;
+    world.police.cops.push(cop);
+    const before = world.speed;
+    (world as unknown as { contacts(): void }).contacts();
+    return { kept: world.speed / before, t: cop.t };
+  };
+
+  it('hardly slows you from behind, and is not thrown through you', () => {
+    const behind = touched(0, -4, 0.7, 'chase', 0);
+    const ahead = touched(0, 4, 0.1, 'chase', 0);
+    expect(behind.kept).toBeGreaterThan(0.9);
+    expect(behind.kept).toBeLessThan(1);
+    expect(behind.t).toBe(0.5);
+    expect(ahead.kept).toBeLessThan(0.6);
+    expect(ahead.t).toBeGreaterThan(0.5);
+  });
+
+  it('stops you dead nose to nose with an Enforcer, and not for brushing its wing', () => {
+    expect(touched(0, 4, 0.3, 'enforcer', Math.PI).kept).toBeLessThan(0.2);
+    expect(touched(4.2, 1, 0.3, 'enforcer', Math.PI).kept).toBeGreaterThan(0.85);
   });
 });
 
