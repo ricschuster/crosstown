@@ -2,20 +2,8 @@ import type { Heard, Source } from './sound/ears';
 import { EARSHOT, SIREN_REACH, falloff } from './sound/ears';
 import { Gearbox, rpmOf, voiceOf, type EngineVoice } from './sound/gears';
 import { Jukebox } from './sound/jukebox';
-import {
-  LOOP_RPM,
-  SHOT_NAMES,
-  engineLoop,
-  gritLoop,
-  noiseLoop,
-  shot,
-  sirenLoop,
-  squealLoop,
-  tunnelTail,
-  whineLoop,
-  type Samples,
-  type ShotName,
-} from './sound/synth';
+import type { Made } from './sound/foley';
+import { LOOP_NAMES, LOOP_RPM, SHOT_NAMES, soundNamed, type Samples, type ShotName } from './sound/synth';
 
 /** One-shots allowed to overlap. Past this a pile-up is only a louder pile-up. */
 const MOST_SHOTS = 14;
@@ -85,6 +73,7 @@ export class GameAudio {
   private pulling: Voice | null = null;
   private coasting: Voice | null = null;
   private wind: Voice | null = null;
+  private rain: Voice | null = null;
   private road: Voice | null = null;
   private grit: Voice | null = null;
   private squeal: Voice | null = null;
@@ -94,7 +83,12 @@ export class GameAudio {
   private others: Lent[] = [];
 
   private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly made = new Map<string, Samples>();
   private playing = 0;
+  /** The loops are made and running. Until then only one-shots can be heard. */
+  private equipped = false;
+  /** Makes the sounds off the page (`sound/foley.ts`), and goes when it has. */
+  private foley: Worker | null = null;
 
   constructor(
     private readonly open: () => BaseAudioContext | null = deviceContext,
@@ -130,11 +124,12 @@ export class GameAudio {
     this.jukebox?.update(heard.track, heard.muffled, !heard.driving, dt);
 
     const on = heard.driving ? 1 : 0;
-    this.engine(heard, dt, t, on);
+    if (this.equipped) this.engine(heard, dt, t, on);
 
     const { speed, squeal } = heard;
     const boost = heard.boosting ? on : 0;
     if (this.wind) this.turn(this.wind, t, on * speed ** 2 * 0.2, 1, 500 + 1900 * speed);
+    if (this.rain) this.turn(this.rain, t, on * heard.rain * 0.14, 1);
     if (this.road) this.turn(this.road, t, on * (heard.spinning ? 0 : 1) * Math.min(1, speed * 3) * 0.2, 1, 130 + 260 * speed);
     if (this.grit) this.turn(this.grit, t, on * heard.grit * 0.5, 0.75 + 0.5 * speed);
     if (this.squeal) {
@@ -149,8 +144,9 @@ export class GameAudio {
     this.around(heard.sources, t);
     for (const s of heard.shots) this.play(s.name, s.level, s.pan ?? 0);
 
-    // One of these a frame until there are none left to make, so that the
-    // first crash of the evening is not also a dropped frame.
+    // Where there is no worker, one of these a frame until there are none left
+    // to make, so that the first crash of the evening is not a dropped frame.
+    if (this.foley) return;
     const next = SHOT_NAMES.find((name) => !this.buffers.has(`shot:${name}`));
     if (next) this.sound(next);
   }
@@ -225,49 +221,98 @@ export class GameAudio {
     this.effects = gain(1, this.game);
     this.music = gain(1, this.game);
 
+    this.jukebox = this.records(ctx, this.music);
+    // An offline context renders from its first sample, so it cannot wait.
+    if (live(ctx)) this.order(ctx);
+    else this.equip();
+  }
+
+  /**
+   * Have the sounds made off the page and start the loops when they are in,
+   * a fraction of a second after the first key. Made here instead they were a
+   * stutter at the moment the player first pulls away.
+   */
+  private order(ctx: BaseAudioContext): void {
+    const finish = () => {
+      this.foley?.terminate();
+      this.foley = null;
+      this.equip();
+    };
+    try {
+      const foley = new Worker(new URL('./sound/foley.ts', import.meta.url), { type: 'module' });
+      this.foley = foley;
+      const due = new Set(SHOT_NAMES.map((name) => `shot:${name}`));
+      foley.onmessage = ({ data }: MessageEvent<Made>) => {
+        this.made.set(data.name, data.samples);
+        if (data.name === LOOP_NAMES[LOOP_NAMES.length - 1]) this.equip();
+        due.delete(data.name);
+        if (due.size === 0) finish();
+      };
+      // Without it the page makes its own, as it used to.
+      foley.onerror = finish;
+      foley.postMessage(ctx.sampleRate);
+    } catch {
+      finish();
+    }
+  }
+
+  /** Start everything that never stops. Once; whatever is not made yet is made here. */
+  private equip(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.equipped) return;
+    this.equipped = true;
+
     // The tunnel is a send off the effects, closed in the open air.
     const room = ctx.createConvolver();
     room.normalize = false;
     const tail = ctx.createBuffer(2, Math.round(ctx.sampleRate * 1.6), ctx.sampleRate);
-    tail.copyToChannel(tunnelTail(ctx.sampleRate, 0), 0);
-    tail.copyToChannel(tunnelTail(ctx.sampleRate, 1), 1);
+    tail.copyToChannel(this.samples('tunnel0'), 0);
+    tail.copyToChannel(this.samples('tunnel1'), 1);
     room.buffer = tail;
-    room.connect(this.game);
-    this.echo = gain(0, room);
-    this.effects.connect(this.echo);
+    room.connect(this.game!);
+    this.echo = ctx.createGain();
+    this.echo.gain.value = 0;
+    this.echo.connect(room);
+    this.effects!.connect(this.echo);
 
-    const noise = this.buffer('noise', () => noiseLoop(ctx.sampleRate));
+    const noise = this.buffer('noise');
     this.wind = this.loop(noise, 'bandpass', 900, 0.5);
+    this.rain = this.loop(noise, 'highpass', 3400, 0.5, 1.4);
     this.road = this.loop(noise, 'lowpass', 200, 0.8, 0.7);
     this.rush = this.loop(noise, 'bandpass', 2200, 0.8, 1.2);
-    this.grit = this.loop(this.buffer('grit', () => gritLoop(ctx.sampleRate)), 'lowpass', 4200, 0.7);
-    this.squeal = this.loop(this.buffer('squeal', () => squealLoop(ctx.sampleRate)), 'lowpass', 5200, 0.7);
+    this.grit = this.loop(this.buffer('grit'), 'lowpass', 4200, 0.7);
+    this.squeal = this.loop(this.buffer('squeal'), 'lowpass', 5200, 0.7);
 
-    const wail = this.buffer('wail', () => sirenLoop(ctx.sampleRate, false));
-    const yelp = this.buffer('yelp', () => sirenLoop(ctx.sampleRate, true));
+    const wail = this.buffer('wail');
+    const yelp = this.buffer('yelp');
     for (let i = 0; i < SIRENS; i++) {
       // Out of step with each other, or three cars are one loud car.
       const voice = this.loop(wail, 'lowpass', 3000, 0.7, 1, i * 1.37);
       this.wails.push({ voice, key: null });
       this.yelps.push(this.loop(yelp, 'lowpass', 3000, 0.7, 1, i * 0.41));
     }
-    const four = this.buffer('engine4', () => engineLoop(ctx.sampleRate, 4, false));
+    const four = this.buffer('engine4');
     for (let i = 0; i < OTHERS; i++) {
       this.others.push({ voice: this.loop(four, 'lowpass', 1200, 0.7, 1, i * 0.2), key: null });
     }
+  }
 
-    this.jukebox = this.records(ctx, this.music);
+  /** What the worker sent, or made on the spot if it has not. */
+  private samples(name: string): Samples {
+    const samples = this.made.get(name) ?? soundNamed(this.ctx!.sampleRate, name);
+    this.made.delete(name);
+    return samples;
   }
 
   private sound(name: ShotName): AudioBuffer {
-    return this.buffer(`shot:${name}`, () => shot(this.ctx!.sampleRate, name));
+    return this.buffer(`shot:${name}`);
   }
 
-  private buffer(name: string, make: () => Samples): AudioBuffer {
+  private buffer(name: string): AudioBuffer {
     const ctx = this.ctx!;
     let buffer = this.buffers.get(name);
     if (!buffer) {
-      const samples = make();
+      const samples = this.samples(name);
       buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
       buffer.copyToChannel(samples, 0);
       this.buffers.set(name, buffer);
@@ -315,7 +360,6 @@ export class GameAudio {
   }
 
   private engine(heard: Heard, dt: number, t: number, on: number): void {
-    const ctx = this.ctx!;
     if (heard.car.id !== this.carId || !this.voice) {
       this.carId = heard.car.id;
       const voice = voiceOf(heard.car);
@@ -323,12 +367,11 @@ export class GameAudio {
         this.drop(this.pulling);
         this.drop(this.coasting);
         const n = voice.cylinders;
-        const rate = ctx.sampleRate;
         this.pulling = this.loop(
-          n ? this.buffer(`engine${n}+`, () => engineLoop(rate, n, true)) : this.buffer('whine', () => whineLoop(rate)),
+          n ? this.buffer(`engine${n}+`) : this.buffer('whine'),
           'lowpass', 1200, 0.9);
         this.coasting = n
-          ? this.loop(this.buffer(`engine${n}`, () => engineLoop(rate, n, false)), 'lowpass', 900, 0.8)
+          ? this.loop(this.buffer(`engine${n}`), 'lowpass', 900, 0.8)
           : null;
       }
       this.voice = voice;

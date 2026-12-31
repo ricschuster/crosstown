@@ -125,6 +125,8 @@ paragraph there and a line here, in the same PR.
 - Traffic lives on the graph, around the player (#87) - `citytraffic.ts`
 - The city keeps a clock and the traffic and sky read it (#180) -
   `CityWorld.hour`, `scene/daylight.ts`
+- The weather is sim state and off unless asked for (#585) - `weather.ts`,
+  `scene/wetroad.ts`; the tyres and the picture read the same `wet`
 - Traffic depends on where you are (#180) - `TRAFFIC_DENSITY`,
   `TRAFFIC_LANE_BIAS`
 
@@ -187,6 +189,8 @@ paragraph there and a line here, in the same PR.
   share a colour *and* a shape
 - The maps only show what you have found - `Collectibles.known`,
   `Garage.seen`; the counts stay honest
+- The HUD and the menus are one design (#586) - `scene/hudstyle.ts`, mirrored in
+  `style.css`; a message down the middle takes a place in a stack, not a height
 - Every map goes through `scene/mapping.ts` (#182) - `toMap`
 - Touch and gamepad are one reading, not a second control path (#89) - `held`,
   `TouchControls`, `gamepad.ts`; help text names controls with `controlName`

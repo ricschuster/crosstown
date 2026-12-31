@@ -253,8 +253,8 @@ function addGlows(car: THREE.Group): THREE.Group {
   // kerb; any lower and it z-fights the road it is lighting.
   // Far enough ahead that the pool begins at the nose: centred any nearer, the
   // car stood in a puddle of its own light.
-  beam.position.set(0, 6, BODY_L * 3.1);
-  beam.scale.set(BODY_W * 3.6, 1, BODY_L * 5.5);
+  beam.position.set(0, 6, BODY_L * 4.4);
+  beam.scale.set(BODY_W * 4.2, 1, BODY_L * 8);
   beam.castShadow = false;
   beam.receiveShadow = false;
   beam.visible = false;
@@ -354,7 +354,14 @@ export class CarPool {
         // Well under 1, for `lamp-glow`'s reason, and under the lamps' own
         // strength as well: a beam brighter than the street lighting reads as a
         // spotlight sheet laid on the tarmac rather than as headlights.
-        material.opacity = lit * 0.30;
+        // A third of the player's, and wider for its length so its edge is
+        // soft: from the chase camera a follower's pool is the nearest road
+        // there is, and at the player's own strength it was the brightest.
+        material.opacity = lit * 0.1;
+        // Dipped, unlike the player's: at full length an oncoming car lit the
+        // road behind you from forty metres in front.
+        beam.position.z = BODY_L * 2.1;
+        beam.scale.set(BODY_W * 3.4, 1, BODY_L * 3.5);
         beam.visible = lit > 0.02;
       }
       const wash = car.getObjectByName('siren-wash') as THREE.Mesh | undefined;

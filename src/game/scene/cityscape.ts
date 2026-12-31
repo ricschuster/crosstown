@@ -36,6 +36,7 @@ import { CityJumps } from './jumps';
 import { drivesFor } from './drives';
 import { tunnelMeshes } from './tunnels';
 import { asphaltSet, disposeMaterialSets } from './materials';
+import { wettable } from './wetroad';
 
 const PAVEMENT_HEIGHT = 0.18 * UNITS_PER_METRE;
 /** How far the tarmac sits above the bare ground. Enough to win the depth
@@ -519,6 +520,7 @@ export class Cityscape {
         tile: { u: BLOCK_TILE, v: BLOCK_TILE },
         key: kind,
       });
+      if (kind === 'paving') wettable(material, { dark: 0.66, shine: 0.45 });
       this.owned.push(geometry, material);
 
       // An InstancedMesh cannot be built with a count of zero, and a seed
@@ -655,6 +657,8 @@ export class Cityscape {
       key: photo ? `${surface}-photo` : surface,
       wear: photo,
     });
+    // A dirt road takes the water in: darker, and hardly a mirror.
+    wettable(material, photo ? { dark: 0.58, shine: 1 } : { dark: 0.68, shine: 0.3 });
     this.owned.push(geometry, material);
 
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, total));
@@ -836,6 +840,7 @@ export class Cityscape {
     const geometry = new THREE.BoxGeometry(1, 1, 1);
     geometry.translate(0, -0.5, 0); // the top face is the road
     const material = new THREE.MeshLambertMaterial({ color: '#54585e' });
+    wettable(material, { dark: 0.58, shine: 1 });
     this.owned.push(geometry, material);
 
     const mesh = new THREE.InstancedMesh(geometry, material, spans.length);
@@ -883,6 +888,7 @@ export class Cityscape {
     // half a metre proud and hid every car's wheels, shadow and headlights.
     deckGeometry.translate(0, -0.5, 0);
     const deckMaterial = new THREE.MeshLambertMaterial({ color: '#5a6068' });
+    wettable(deckMaterial, { dark: 0.58, shine: 1, roofed: true });
     this.owned.push(deckGeometry, deckMaterial);
 
     const deck = new THREE.InstancedMesh(

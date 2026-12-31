@@ -114,7 +114,7 @@ export const BODIES: Record<CarBody, BodySpec> = {
     doors: [0.08, -0.15], open: true, well: [-0.19, 0.07, 0.5], front: 'round', rear: 'round', exhausts: [0.4],
   },
   // Big wheels under swollen wings, side pipes and stripes.
-  cobra: {
+  speedster: {
     ...COUPE, length: 3.9, width: 1.8, tyre: 0.345, tread: 0.27, axles: { front: 0.29, rear: -0.29 },
     deck: [[-0.5, 0.68], [-0.4, 0.83], [-0.22, 0.86], [0.1, 0.87], [0.33, 0.84], [0.45, 0.72], [0.5, 0.6]],
     flare: { front: 0.07, rear: 0.1 }, haunch: { front: 0.05, rear: 0.07 },
@@ -201,7 +201,7 @@ export const BODIES: Record<CarBody, BodySpec> = {
     stripe: true, exhausts: [0.56],
   },
   // The longest bonnet and the smallest cabin of the lot.
-  viper: {
+  longnose: {
     ...COUPE, length: 4.5, width: 1.95, sill: 0.16, tyre: 0.35, tread: 0.3, axles: { front: 0.315, rear: -0.3 },
     deck: [[-0.5, 0.82], [-0.44, 0.9], [-0.25, 0.88], [0.0, 0.88], [0.3, 0.82], [0.46, 0.63], [0.5, 0.53]],
     flare: { front: 0.06, rear: 0.09 }, haunch: { front: 0.055, rear: 0.055 },

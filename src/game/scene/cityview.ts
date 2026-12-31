@@ -3,6 +3,8 @@ import { SceneSamples } from './scenesamples';
 import { TyreSmoke } from './smoke';
 import { CarMotion, poseWheels, tyreRadius } from './carmotion';
 import { AirDust } from './airdust';
+import { WetScene } from './wetscene';
+import { WET } from './wetroad';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { City, CityRoad } from '../city/types';
 import { UNITS_PER_METRE } from '../constants';
@@ -17,7 +19,7 @@ import { using } from '../controls';
 import { PadReader, rumble } from '../gamepad';
 import { GameAudio } from '../audio';
 import { Ears } from '../sound/ears';
-import { daylightAt } from './daylight';
+import { daylightAt, overcast } from './daylight';
 import { AoPass } from './ao';
 import { CAR_PAINT } from './carshape';
 import { makeGradePass, setGradeHour } from './grade';
@@ -156,6 +158,7 @@ export class CityView {
   private shadowFlagTick = 0;
   /** Sky reflections for lacquered paint (#580), re-cut as the hour moves. */
   private envMap: THREE.Texture | null = null;
+  private envCloud = 0;
   private envAt = -99;
   private pmrem?: THREE.PMREMGenerator;
   private readonly shadowTmp = new THREE.Vector3();
@@ -170,9 +173,11 @@ export class CityView {
    * sun: the beam decal lights a flat road and nothing standing on it, and
    * what a driver needs to see at night is the wall, the tree and the car.
    */
-  private readonly headlights = new THREE.SpotLight('#fff0d0', 0, 95 * M, 0.5, 0.85, 0);
+  private readonly headlights = new THREE.SpotLight('#fff0d0', 0, 140 * M, 0.5, 0.85, 0);
   /** The hour the lights were last set to, so they are not rebuilt per frame. */
   private litAt = -1;
+  /** And the cloud they were set for (#585). */
+  private cloudAt = 0;
   /**
    * Fog range at street level. The reference's skylines sit well inside their
    * haze (#580), so `grade` pulls the near edge in and the far edge too; the
@@ -220,6 +225,8 @@ export class CityView {
   private readonly smoke = new TyreSmoke();
   /** `?look=particles` (#582): dust in the air about the camera. */
   private readonly dust: AirDust | null;
+  /** Rain, spray and the lights on a wet road (#585). */
+  private readonly weather: WetScene;
   /** Which profile the player's mesh is currently painted as (#67). */
   private wearing = '';
   private readonly trafficCars: CarPool;
@@ -349,6 +356,8 @@ export class CityView {
     this.cityscape = new Cityscape(city, undefined, { photo: this.switches.has('materials'), leaves: this.switches.has('trees'), wires: this.switches.has('clutter'), kit: this.switches.has('buildings') });
     this.scene.add(this.cityscape.group);
 
+    this.weather = new WetScene(this.scene, this.cityscape.group);
+
     this.car.visible = false;
     this.scene.add(this.car);
     this.scene.add(this.smoke.group);
@@ -441,6 +450,7 @@ export class CityView {
           // leaves them.
           cover: { value: 0.5 },
           dayness: { value: 1 },
+          overcast: { value: 0 },
         },
         vertexShader: `
           varying vec3 vWorld;
@@ -457,6 +467,7 @@ export class CityView {
           uniform float glow;
           uniform float cover;
           uniform float dayness;
+          uniform float overcast;
           varying vec3 vWorld;
 
           float hash(vec2 p) {
@@ -517,7 +528,7 @@ export class CityView {
                 // Night keeps them, dark.
                 cc *= mix(0.12, 1.0, dayness);
                 float edge = smoothstep(0.0, 0.2, dir.y);
-                col = mix(col, cc, c * edge * 0.92);
+                col = mix(col, cc, c * edge * mix(0.92, 0.15, overcast));
               }
             }
             gl_FragColor = vec4(col, 1.0);
@@ -1226,9 +1237,9 @@ export class CityView {
     // Off by strength and not by `visible`, which would compile every shader
     // again at dusk. No decay: `distance` alone ends it.
     const nose = { x: Math.sin(world.heading), z: Math.cos(world.heading) };
-    this.headlights.intensity = 1.9 * this.lamps;
+    this.headlights.intensity = 2.4 * this.lamps;
     this.headlights.position.set(world.x + nose.x * 2 * M, world.y + 1.3 * M, world.z + nose.z * 2 * M);
-    this.headlights.target.position.set(world.x + nose.x * 40 * M, world.y, world.z + nose.z * 40 * M);
+    this.headlights.target.position.set(world.x + nose.x * 60 * M, world.y, world.z + nose.z * 60 * M);
 
     // The gate stands at the next checkpoint, so the route is something you
     // drive at rather than something you read off the minimap (#70).
@@ -1271,8 +1282,10 @@ export class CityView {
     const fog = this.scene.fog as THREE.Fog;
     fog.near = this.fogNear;
     fog.far = this.fogFar;
-    this.lighting(world.hour);
-    this.dust?.update(dt, this.camera.position, this.sun.intensity);
+    this.lighting(world.hour, world.weather.cloud);
+    // No dust in the rain.
+    this.dust?.update(dt, this.camera.position, this.sun.intensity * (1 - world.weather.wet));
+    this.weather.update(dt, world, this.camera.position, fog.color, this.lamps, this.level, this.renderer.domElement.height);
     this.skyDome.position.copy(this.camera.position);
     this.shadows();
     this.cull();
@@ -1309,10 +1322,11 @@ export class CityView {
    * pale boxes on poles and the windows come on, which is most of what makes a
    * city of boxes read as a city after dark.
    */
-  private lighting(hour: number): void {
-    if (Math.abs(hour - this.litAt) < 0.01) return;
+  private lighting(hour: number, cloud = 0): void {
+    if (Math.abs(hour - this.litAt) < 0.01 && Math.abs(cloud - this.cloudAt) < 0.01) return;
     this.litAt = hour;
-    const light = daylightAt(hour);
+    this.cloudAt = cloud;
+    const light = overcast(daylightAt(hour), cloud);
 
     this.sun.color.set(light.sun);
     this.sun.intensity = light.sunStrength;
@@ -1337,11 +1351,14 @@ export class CityView {
     dome.uniforms.bottom.value.copy(haze);
     dome.uniforms.sunDir.value.copy(this.sun.position).normalize();
     dome.uniforms.sunTint.value.set(light.sun);
-    dome.uniforms.glow.value = 1;
+    dome.uniforms.glow.value = 1 - 0.85 * cloud;
     dome.uniforms.dayness.value = 1 - light.lamps;
+    dome.uniforms.overcast.value = cloud;
+    WET.uWetTop.value.set(light.skyTop);
+    WET.uWetHaze.value.copy(haze);
     setGradeHour(this.gradePass, light);
 
-    if (this.switches.has('env') && Math.abs(hour - this.envAt) > 0.25) this.cutEnvironment();
+    if (this.switches.has('env') && (Math.abs(hour - this.envAt) > 0.25 || Math.abs(cloud - this.envCloud) > 0.2)) this.cutEnvironment();
 
     this.cityscape.setNight(light.lamps);
     // Kept, because the car pools have to be told every frame rather than only
@@ -1354,6 +1371,7 @@ export class CityView {
   /** Bake the sky dome as it is now into a reflection map (#580). */
   private cutEnvironment(): void {
     this.envAt = this.litAt;
+    this.envCloud = this.cloudAt;
     this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
     const probe = new THREE.Scene();
     probe.add(new THREE.Mesh(this.skyDome.geometry, this.skyDome.material));
@@ -1391,7 +1409,7 @@ export class CityView {
     const lit = Math.max(0, Math.min(1, amount));
     const beam = car.getObjectByName('beam') as THREE.Mesh | undefined;
     if (beam) {
-      (beam.material as THREE.MeshBasicMaterial).opacity = lit * 0.30;
+      (beam.material as THREE.MeshBasicMaterial).opacity = lit * 0.5;
       beam.visible = lit > 0.02;
     }
     setHalos(car, lit);

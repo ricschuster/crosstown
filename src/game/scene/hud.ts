@@ -24,6 +24,7 @@ import {
   SEARCH_TIME_PER_LEVEL,
 } from '../constants';
 import { DISPLAY_MAX_KMH } from '../hudscale';
+import { angled, calm, COLOUR, EDGE, GAP, meter, PAD, panel, SIZE, type } from './hudstyle';
 import { toMap } from './mapping';
 import { RIVALS } from '../rivals';
 import { MODS } from '../mods';
@@ -43,8 +44,8 @@ import type { CityRoute } from '../city/types';
  * city (#218) put two of them under the panels, and a map that hides an event
  * is worse than a small one. So the map is drawn in what is left between them.
  */
-const MAP_LEGEND_W = 208;
-const MAP_KEYS_W = 286;
+const MAP_LEGEND_W = 214;
+const MAP_KEYS_W = 306;
 const MAP_EDGE = 16;
 const MAP_GAP = 14;
 import type { QuickWheel } from '../quickwheel';
@@ -64,8 +65,8 @@ import type { TouchControls } from '../touch';
  */
 /** Who is talking, in a colour, so a glance says which without reading. */
 const VOICES: Record<string, string> = {
-  dispatch: '#7fb0d6',
-  unit: '#9fb4c4',
+  dispatch: '#8fc4ee',
+  unit: '#c3d3de',
   command: '#ffa23a',
 };
 
@@ -82,6 +83,20 @@ const VOICES: Record<string, string> = {
  * so last place is 7th and an array of six prints a bare number for it.
  */
 const ORDINALS = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th'];
+
+/** One line of a `notice`. */
+interface Line {
+  text: string;
+  size: number;
+  weight?: number;
+  colour?: string;
+}
+
+/** Where the middle stack starts: over the car's roof, on the road ahead. */
+const MIDDLE = 214;
+
+/** Words on a lit bar. */
+const INK = '#07131c';
 
 export class Hud {
   /** Held while the collection map is open (#93). Set by whoever reads input. */
@@ -113,12 +128,29 @@ export class Hud {
     return this.touch?.active ? 150 : 0;
   }
 
+  // Where the next thing goes, reset every frame. Three stacks down the middle
+  // of the screen rather than a fixed height for each message: which of them
+  // are up at once is decided by the game, and fixed heights had them printed
+  // through each other (ROADBLOCK AHEAD under HEAT LEVEL 4).
+  private top = 0;
+  private middle = 0;
+  private foot = 0;
+  /** The line all three are centred on. */
+  private centre = WIDTH / 2;
+  /** The top of the instrument panel, and of the radio's lines over it. */
+  private dash = 0;
+  private dashEnd = 0;
+  private spoken = 0;
+  /** The next free place under the minimap. */
+  private side = 0;
+
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
   draw(world: CityWorld): void {
     const { ctx } = this;
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     ctx.save();
+    ctx.lineJoin = 'round';
 
     // The collection map takes the whole screen. Drawing the driving HUD under
     // it leaves the speedo and the minimap ghosting through the panel, which
@@ -130,35 +162,158 @@ export class Hud {
       return;
     }
 
-    this.speed(world);
-    this.nitrous(world);
-    this.damage(world);
-    this.heat(world);
+    this.top = 16;
+    this.middle = MIDDLE;
+    this.spoken = HEIGHT;
+    this.foot = HEIGHT - 16;
+    // The Quick Menu has the left half while it is open.
+    this.centre = this.wheel ? 650 : WIDTH / 2;
+
+    // The edges, which have places of their own.
+    this.instruments(world);
     this.minimap(world);
+    this.underMinimap(world);
     this.rep(world);
-    this.streetFind(world);
-    this.takedowns(world);
-    this.roadblock(world);
-    this.shredded(world);
+    this.radio(world);
+    // The thumb buttons have the bottom of the screen, so there the stack
+    // starts over the instruments and whatever the radio is saying.
+    if (this.touch?.active) this.foot = Math.min(this.dash - GAP, this.spoken);
+
+    // Beside the Quick Menu the middle is close to the minimap's panels.
+    if (this.wheel) this.middle = Math.max(MIDDLE, this.side);
+
+    // Down the middle, most urgent first: each takes the next free place.
+    this.event(world);
     this.cooldown(world);
+    this.roadblock(world);
     this.pursuitBanner(world);
     this.pursuitCard(world);
-    this.collection(world);
-    this.radio(world);
-    this.storyCaption(world);
-    this.event(world);
-    this.stuck(world);
-    this.hint(world);
     this.lesson(world);
+    this.hint(world);
     this.banners(world);
+    this.stuck(world);
+    this.shredded(world);
+    this.clocked(world);
+    this.storyCaption(world);
+    this.streetFind(world);
+
     this.quickWheel(world);
     this.buttons();
 
     ctx.restore();
   }
 
-  private speed(world: CityWorld): void {
+  /** The next free place down from the top, `h` tall. */
+  private fromTop(h: number): number {
+    const y = this.top;
+    this.top += h + GAP;
+    return y;
+  }
+
+  /** The next free place down from the middle, clear of whatever hangs from the top. */
+  private fromMiddle(h: number): number {
+    const y = Math.max(this.middle, this.top + GAP);
+    this.middle = y + h + GAP;
+    return y;
+  }
+
+  /** The next free place up from the bottom. */
+  private fromFoot(h: number): number {
+    this.foot -= h;
+    const y = this.foot;
+    this.foot -= GAP;
+    return y;
+  }
+
+  /** Words, in one call: where, what, how big and what colour. */
+  private say(
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    weight: number,
+    colour: string,
+    align: CanvasTextAlign = 'left',
+  ): number {
     const { ctx } = this;
+    ctx.font = type(size, weight);
+    ctx.textAlign = align;
+    ctx.fillStyle = colour;
+    ctx.fillText(text, x, y);
+    return ctx.measureText(text).width;
+  }
+
+  /** Broken into lines no wider than `room`: the minimap is what is beside them. */
+  private wrap(text: string, size: number, room: number): string[] {
+    const { ctx } = this;
+    ctx.font = type(size);
+    const lines = [''];
+    for (const word of text.split(' ')) {
+      const longer = `${lines[lines.length - 1]} ${word}`.trim();
+      if (ctx.measureText(longer).width > room) lines.push(word);
+      else lines[lines.length - 1] = longer;
+    }
+    return lines;
+  }
+
+  /**
+   * A few centred lines on a panel as wide as the longest of them. `place` says
+   * which stack it joins.
+   */
+  private notice(place: 'top' | 'middle' | 'foot', edge: string, lines: Line[]): void {
+    const { ctx } = this;
+    let width = 0;
+    let height = PAD;
+    for (const line of lines) {
+      ctx.font = type(line.size, line.weight ?? 600);
+      width = Math.max(width, ctx.measureText(line.text).width);
+      height += Math.round(line.size * 1.4);
+    }
+    width += PAD * 4;
+    // What is least urgent asks last, and goes without when the middle is full.
+    const down = this.middle > MIDDLE ? this.middle : this.top;
+    if (place === 'foot' && this.foot - height < down) return;
+    const y =
+      place === 'top' ? this.fromTop(height) : place === 'middle' ? this.fromMiddle(height) : this.fromFoot(height);
+    // Beside the instruments, not over them, however long the line is.
+    const beside = place === 'foot' && y + height > this.dash ? this.dashEnd + GAP + width / 2 : 0;
+    const centre = Math.max(this.centre, beside);
+    panel(ctx, centre - width / 2, y, width, height, edge);
+    let at = y + PAD / 2;
+    for (const line of lines) {
+      const tall = Math.round(line.size * 1.4);
+      this.say(line.text, centre, at + tall * 0.76, line.size, line.weight ?? 600, line.colour ?? COLOUR.soft, 'center');
+      at += tall;
+    }
+  }
+
+  /**
+   * The car's own numbers, in one panel bottom left: which car, how fast, how
+   * much nitrous, and how beaten up it is (#95).
+   *
+   * The damage is shown only once it is costing you something. A bar that
+   * creeps up from the first scrape teaches the player to fear a graze, which
+   * is not the game: the first fifth of the damage is cosmetic and the bar says
+   * so by not being there.
+   */
+  private instruments(world: CityWorld): void {
+    const { ctx } = this;
+    const hurt = (world.damage - DAMAGE_FREE) / (1 - DAMAGE_FREE);
+    const w = 244;
+    const h = hurt > 0 ? 154 : 112;
+    // Past the look-back button once there is one there. Moving the button
+    // instead would put it out of a thumb's reach of the steering.
+    const x = EDGE + (this.touch?.active ? 76 : 0);
+    const y = HEIGHT - 16 - this.lift - h;
+    this.dash = y;
+    this.dashEnd = x + w;
+    panel(ctx, x, y, w, h);
+
+    // The name is always on screen because the handling changed when you picked
+    // it up (#67), and a car that drives differently with nothing saying why is
+    // a bug report waiting to happen.
+    this.say(world.car.name.toUpperCase(), x + PAD, y + 22, SIZE.label, 700, COLOUR.soft);
+
     // Against the reference car, not this one (#67). Dividing by the car's own
     // top speed makes every car read 320 km/h flat out, which is the one thing
     // a speedometer must not do.
@@ -166,74 +321,32 @@ export class Hud {
       0,
       Math.round((Math.abs(world.speed) / REFERENCE_TOP_SPEED) * DISPLAY_MAX_KMH),
     );
+    // From the right, so the last digit stands still while the first one comes
+    // and goes.
+    this.say(String(kmh), x + w - 60, y + 74, SIZE.big, 800, COLOUR.text, 'right');
+    this.say('km/h', x + w - 52, y + 74, SIZE.body, 600, COLOUR.soft);
 
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 62px ui-monospace, "SF Mono", Menlo, monospace';
-    // Measured in the font it is drawn in, before switching to the small one:
-    // measuring afterwards gives the label's own width and puts it on top of
-    // the number.
-    const width = ctx.measureText(String(kmh)).width;
-    ctx.fillText(String(kmh), 34, HEIGHT - 52 - this.lift);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '500 18px system-ui, sans-serif';
-    ctx.fillText('km/h', 34 + width + 12, HEIGHT - 52 - this.lift);
-  }
-
-  private nitrous(world: CityWorld): void {
-    const { ctx } = this;
-    const x = 34;
-    const y = HEIGHT - 38 - this.lift;
-    const width = 190;
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(x, y, width, 9);
     // Bright while it is lighting, dimmer while it refills, so the bar says
     // whether the boost is available rather than only how full it is.
-    ctx.fillStyle = world.boosting ? '#7fe3ff' : '#3f7f97';
-    ctx.fillRect(x, y, width * world.nitro, 9);
+    this.say('NITROUS', x + PAD, y + 97, SIZE.label, 700, world.boosting ? COLOUR.accent : COLOUR.soft);
+    meter(ctx, x + 78, y + 88, w - 78 - PAD, 8, world.nitro, world.boosting ? COLOUR.accent : '#4f9db8');
 
-    // What is filling it (#351), stacked up from the bar's right-hand end: the
-    // reference game keeps these beside the speedometer, and they are how a
-    // player learns that the risky line is the one that pays for the boost.
-    ctx.textAlign = 'left';
+    // What is filling it (#351), over the panel: the reference game keeps these
+    // beside the speedometer, and they are how a player learns that the risky
+    // line is the one that pays for the boost.
     world.nitroCounters.active.forEach((counter, i) => {
-      const fresh = counter.idle < 0.2;
-      ctx.globalAlpha = Math.min(1, (NITRO_COUNTER_HOLD - counter.idle) * 2);
-      ctx.fillStyle = fresh ? '#7fe3ff' : 'rgba(127, 227, 255, 0.7)';
-      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.globalAlpha = Math.max(0, Math.min(1, (NITRO_COUNTER_HOLD - counter.idle) * 2));
       const value = counter.source === 'nearMiss' ? `x${counter.value}` : `${counter.value.toFixed(1)}s`;
-      ctx.fillText(`${NITRO_LABELS[counter.source]}  ${value}`, x + width + 14, y + 9 - i * 17);
+      const top = y - GAP - 24 - i * 26;
+      panel(ctx, x, top, 164, 24);
+      this.say(NITRO_LABELS[counter.source], x + PAD, top + 17, SIZE.label, 700, COLOUR.text);
+      this.say(value, x + 164 - PAD, top + 17, SIZE.label, 700, COLOUR.accent, 'right');
     });
     ctx.globalAlpha = 1;
-  }
 
-  /**
-   * How beaten up the car is (#95).
-   *
-   * Shown only once it is costing you something. A bar that creeps up from the
-   * first scrape teaches the player to fear a graze, which is not the game:
-   * the first fifth of the damage is cosmetic and the bar says so by not
-   * being there.
-   */
-  private damage(world: CityWorld): void {
-    const { ctx } = this;
-    if (world.damage <= DAMAGE_FREE) return;
-
-    const x = 34;
-    const y = HEIGHT - 24 - this.lift;
-    const width = 190;
-    const hurt = (world.damage - DAMAGE_FREE) / (1 - DAMAGE_FREE);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(x, y, width, 7);
-    ctx.fillStyle = hurt > 0.6 ? '#ff5a45' : '#ffa23a';
-    ctx.fillRect(x, y, width * hurt, 7);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.font = '600 11px system-ui, sans-serif';
-    ctx.fillText('DAMAGE', x + width + 10, y + 7);
+    if (hurt <= 0) return;
+    this.say('DAMAGE', x + PAD, y + 118, SIZE.label, 700, COLOUR.soft);
+    meter(ctx, x + 78, y + 109, w - 78 - PAD, 8, hurt, hurt > 0.6 ? COLOUR.bad : COLOUR.hot);
 
     // And where to do something about it (#181). "I have no clue how to repair
     // damage" was a playtest comment about six workshops that exist, are on
@@ -246,52 +359,62 @@ export class Hud {
     }
     if (nearest === Infinity) return;
     const metres = Math.round(nearest / UNITS_PER_METRE);
-    const searching = world.police.state === 'cooldown';
-    ctx.fillStyle = searching ? '#5adc82' : 'rgba(90, 220, 130, 0.75)';
-    ctx.font = '600 11px system-ui, sans-serif';
-    // Beside the DAMAGE label rather than under the bar: under it is the last
-    // eight pixels of the canvas, and the line was drawn half off the screen.
     const away = metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${metres} m`;
-    ctx.fillText(
-      searching ? `REPAIR ${away} - ENDS THE SEARCH` : `REPAIR ${away} - GREEN ON THE MAP`,
-      x + width + 72,
-      y + 7,
+    const searching = world.police.state === 'cooldown';
+    this.say(
+      searching ? `+ REPAIR ${away} - ends the search` : `+ REPAIR ${away} - green on the map`,
+      x + PAD,
+      y + 140,
+      SIZE.label,
+      700,
+      COLOUR.good,
     );
   }
 
-  private heat(world: CityWorld): void {
+  /** The heat and what is left to find, stacked under the minimap. */
+  private underMinimap(world: CityWorld): void {
+    this.side = MINIMAP_SIZE + 26 + (world.marker ? 40 : 12);
+    const wanted = this.heat(world);
+    // The thumb buttons start below here, so there is room for one of the two.
+    if (!(wanted && this.touch?.active)) this.collection(world);
+  }
+
+  private heat(world: CityWorld): boolean {
     const { ctx } = this;
     const heat = world.police.heat;
     // Patrols are not heat (#177): the bar has to stay off in free roam, or
     // the game says you are wanted from the moment it starts.
-    if (heat <= 0.01 && world.police.pursuers === 0) return;
+    const wanted = heat > 0.01 || world.police.pursuers > 0;
+    // The takedown tally (#94) is shown only once you have one. A counter
+    // reading zero all game is a promise the HUD is making on behalf of a
+    // mechanic the player has not met yet.
+    if (!wanted && world.takedowns === 0) return false;
 
-    const x = WIDTH - 210;
-    const y = HEIGHT - 46 - this.lift;
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('HEAT', x, y - 8);
+    const level = world.police.level;
+    const colour = level >= 5 ? COLOUR.bad : level >= 3 ? COLOUR.hot : COLOUR.warn;
+    const w = MINIMAP_SIZE;
+    const x = WIDTH - 26 - w;
+    const y = this.side;
+    const h = wanted ? 46 : 26;
+    this.side += h + GAP;
+    panel(ctx, x, y, w, h, wanted ? colour : COLOUR.accent);
+    if (world.takedowns > 0) {
+      this.say(`TAKEDOWNS ${world.takedowns}`, x + w - PAD, y + 18, SIZE.label, 700, COLOUR.soft, 'right');
+    }
+    if (!wanted) return true;
 
     // Six pips rather than one bar: the level is what decides what turns up
     // next, so it is the number worth being able to read at a glance.
-    const level = world.police.level;
-    const pip = 176 / HEAT_LEVEL_COUNT;
+    this.say(`HEAT ${level}`, x + PAD, y + 18, SIZE.label, 800, colour);
+    const pip = (w - PAD * 2 + 4) / HEAT_LEVEL_COUNT;
     for (let i = 0; i < HEAT_LEVEL_COUNT; i++) {
-      const lit = i < level;
-      ctx.fillStyle = !lit
-        ? 'rgba(255, 255, 255, 0.16)'
-        : level >= 5
-          ? '#ff5a45'
-          : level >= 3
-            ? '#ffa23a'
-            : '#ffd166';
-      ctx.fillRect(x + i * pip, y, pip - 4, 9);
+      ctx.fillStyle = i < level ? colour : COLOUR.track;
+      ctx.fillRect(x + PAD + i * pip, y + 25, pip - 4, 8);
     }
     // A sliver of the bar showing progress toward the next level.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-    ctx.fillRect(x, y + 11, 176 * heat, 2);
+    ctx.fillStyle = COLOUR.soft;
+    ctx.fillRect(x + PAD, y + 36, (w - PAD * 2) * heat, 2);
+    return true;
   }
 
   /**
@@ -303,38 +426,34 @@ export class Hud {
    */
   private rep(world: CityWorld): void {
     const { ctx } = this;
+    const total = world.rep.total.toLocaleString('en-US');
+    ctx.font = type(SIZE.number, 800);
+    const w = Math.max(150, ctx.measureText(total).width + PAD * 2);
+    panel(ctx, EDGE, 16, w, 62);
+    this.say('REP', EDGE + PAD, 35, SIZE.label, 700, COLOUR.soft);
+    this.say(total, EDGE + PAD, 66, SIZE.number, 800, COLOUR.text);
 
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('REP', 34, 44);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 30px ui-monospace, "SF Mono", Menlo, monospace';
-    ctx.fillText(world.rep.total.toLocaleString('en-US'), 34, 76);
-
+    // The Quick Menu opens over where these go.
+    if (this.wheel) return;
     // Newest at the top of the stack, fading and drifting up as they age.
     const awards = world.rep.recent;
     for (let i = 0; i < awards.length; i++) {
       const award = awards[awards.length - 1 - i];
       const fade = Math.min(1, (REP_POPUP_TIME - award.age) / 0.6);
       ctx.globalAlpha = Math.max(0, fade);
-      const y = 108 + i * 26 - Math.min(8, award.age * 12);
+      const y = 92 + i * 30 - (calm() ? 8 : Math.min(8, award.age * 12));
 
       // One popup subtracts (#178), and it has to look like it does: amber
       // and a plus for everything earned, red and a minus for the one that is
       // taken back.
-      ctx.fillStyle = award.amount < 0 ? '#ff5a45' : '#ffd166';
-      ctx.font = '700 18px ui-monospace, "SF Mono", Menlo, monospace';
+      const colour = award.amount < 0 ? COLOUR.bad : COLOUR.warn;
       const amount = award.amount < 0 ? String(award.amount) : `+${award.amount}`;
-      // Measured in the font it is drawn in, before switching to the small
-      // one. Measuring afterwards gives the label's width and puts the two on
-      // top of each other, which is the same trap the speed readout has.
-      const width = ctx.measureText(amount).width;
-      ctx.fillText(amount, 34, y);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.font = '600 13px system-ui, sans-serif';
-      ctx.fillText(award.label, 34 + width + 14, y);
+      ctx.font = type(18, 800);
+      const wide = ctx.measureText(amount).width;
+      ctx.font = type(SIZE.label, 700);
+      panel(ctx, EDGE, y, wide + ctx.measureText(award.label).width + PAD * 2 + 10, 26, colour);
+      this.say(amount, EDGE + PAD, y + 20, 18, 800, colour);
+      this.say(award.label, EDGE + PAD + wide + 10, y + 18, SIZE.label, 700, COLOUR.text);
     }
     ctx.globalAlpha = 1;
   }
@@ -347,84 +466,38 @@ export class Hud {
    * report waiting to happen.
    */
   private streetFind(world: CityWorld): void {
-    const { ctx } = this;
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.font = '600 12px system-ui, sans-serif';
-    // Clear of the speed readout above it: a 62px number has more cap height
-    // than the gap it looks like it has.
-    // Indented past the look-back button once there is one there. Moving the
-    // button instead would put it out of a thumb's reach of the steering.
-    ctx.fillText(world.car.name.toUpperCase(), 34 + (this.lift ? 66 : 0), HEIGHT - 114 - this.lift);
-
     // Not while the wheel is open: it is already listing the part, and a
     // banner across the panel is two things saying one thing over each other.
-    const part = this.wheel ? null : world.finds.earned;
+    if (this.wheel) return;
+    const { ctx } = this;
+    const part = world.finds.earned;
     if (part) {
       ctx.globalAlpha = Math.min(1, world.finds.earnedLeft / (FIND_FLASH * 0.4));
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd166';
-      ctx.font = '800 32px system-ui, sans-serif';
-      ctx.fillText(`${part.name.toUpperCase()} UNLOCKED`, WIDTH / 2, HEIGHT / 2 - 100);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-      ctx.font = '500 14px system-ui, sans-serif';
-      ctx.fillText(`${part.detail}  ·  ${controlName('quick')}, then CUSTOMIZE CAR`, WIDTH / 2, HEIGHT / 2 - 76);
-      ctx.globalAlpha = 1;
+      this.notice('middle', COLOUR.warn, [
+        { text: `${part.name.toUpperCase()} UNLOCKED`, size: SIZE.number, weight: 800, colour: COLOUR.warn },
+        { text: `${part.detail}  ·  ${controlName('quick')}, then CUSTOMIZE CAR`, size: SIZE.body },
+      ]);
     }
 
-    const found = this.wheel ? null : world.finds.flash;
-    if (!found) return;
     // On a plate, and saying what happened (#181). The playtest comment was
     // "the colour of my car just changed and I don't know why" - which is
     // taking possession of a car, one of the better moments in the design,
     // reading as a rendering glitch. A name on its own does not connect the
     // two; "you are driving it now" does.
-    ctx.globalAlpha = Math.min(1, world.finds.flashLeft / (FIND_FLASH * 0.4));
-    // Wide enough for the longest blurb in `cars.ts`, and clear of the
-    // collection counters that run across the top under the minimap.
-    const w = 580;
-    const x = WIDTH / 2 - w / 2;
-    const y = HEIGHT / 2 - 66;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
-    ctx.fillRect(x, y, w, 116);
-    ctx.strokeStyle = 'rgba(127, 227, 255, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, w, 116);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(127, 227, 255, 0.75)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('NEW CAR  ·  FOUND PARKED', WIDTH / 2, y + 26);
-    ctx.fillStyle = '#7fe3ff';
-    ctx.font = '800 40px system-ui, sans-serif';
-    ctx.fillText(found.name.toUpperCase(), WIDTH / 2, y + 68);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.font = '500 14px system-ui, sans-serif';
-    ctx.fillText(found.blurb, WIDTH / 2, y + 92);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillText(`you are driving it now  ·  ${controlName('quick')}, then CHANGE CAR, to change back`, WIDTH / 2, y + 108);
+    const found = world.finds.flash;
+    if (found) {
+      ctx.globalAlpha = Math.min(1, world.finds.flashLeft / (FIND_FLASH * 0.4));
+      this.notice('middle', COLOUR.accent, [
+        { text: 'NEW CAR  ·  FOUND PARKED', size: SIZE.label, weight: 700 },
+        { text: found.name.toUpperCase(), size: 38, weight: 800, colour: COLOUR.accent },
+        { text: found.blurb, size: SIZE.body, colour: COLOUR.text },
+        {
+          text: `you are driving it now  ·  ${controlName('quick')}, then CHANGE CAR, to change back`,
+          size: SIZE.label,
+        },
+      ]);
+    }
     ctx.globalAlpha = 1;
-  }
-
-  /**
-   * The takedown tally (#94), under the heat pips.
-   *
-   * Shown only once you have one. A counter reading zero all game is a promise
-   * the HUD is making on behalf of a mechanic the player has not met yet.
-   */
-  private takedowns(world: CityWorld): void {
-    const { ctx } = this;
-    if (world.takedowns === 0) return;
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('TAKEDOWNS', WIDTH - 34, HEIGHT - 68 - this.lift);
-    ctx.fillStyle = '#ffd166';
-    ctx.font = '700 22px ui-monospace, "SF Mono", Menlo, monospace';
-    ctx.fillText(String(world.takedowns), WIDTH - 34, HEIGHT - 88 - this.lift);
   }
 
   /**
@@ -443,7 +516,7 @@ export class Hud {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.62)';
+    ctx.fillStyle = COLOUR.panel;
     ctx.fill();
     ctx.clip();
 
@@ -753,27 +826,29 @@ export class Hud {
   private rim(world: CityWorld, cx: number, cy: number, radius: number): void {
     const { ctx } = this;
     const sight = world.police.sight;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = sight ? SIGHT_COLOUR[sight] : 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = sight ? 3 : 2;
-    if (sight === 'hidden') ctx.globalAlpha = 0.35;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    if (sight !== 'hidden') return;
+    const ring = (width: number, alpha: number, turn = 1) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * turn);
+      ctx.lineWidth = width;
+      ctx.globalAlpha = alpha;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+    ctx.strokeStyle = sight ? SIGHT_COLOUR[sight] : COLOUR.accent;
+    ring(7, 0.2);
+    ring(sight ? 3 : 2, sight === 'hidden' ? 0.35 : sight ? 1 : 0.7);
+    if (!sight) return;
 
     // What is left before the search, drained from the top clockwise, and the
     // number under it: the arc says "hurry" at a glance, the number says how much.
-    const left = world.police.searchIn / LOSE_CONTACT_TIME;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
-    ctx.strokeStyle = SIGHT_COLOUR.hidden;
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = SIGHT_COLOUR.hidden;
-    ctx.font = '700 11px system-ui, sans-serif';
-    ctx.fillText(`OUT OF SIGHT  ${world.police.searchIn.toFixed(1)}`, cx, cy + radius * 0.62);
+    if (sight === 'hidden') ring(4, 1, world.police.searchIn / LOSE_CONTACT_TIME);
+    // In words as well, because the rim is otherwise only a colour.
+    const word =
+      sight === 'hidden' ? `OUT OF SIGHT ${world.police.searchIn.toFixed(1)}` : sight === 'seen' ? 'SEEN' : 'SEARCHING';
+    ctx.font = type(SIZE.label, 800);
+    const w = ctx.measureText(word).width + 20;
+    panel(ctx, cx - w / 2, cy + radius - 32, w, 20, SIGHT_COLOUR[sight], COLOUR.solid);
+    this.say(word, cx, cy + radius - 18, SIZE.label, 800, COLOUR.text, 'center');
   }
 
   /** Roads within the minimap's reach, via the spatial index rather than all of them. */
@@ -815,11 +890,10 @@ export class Hud {
 
     // Brighter the closer it is, so the warning says how much time is left as
     // well as that there is something there.
-    ctx.globalAlpha = 0.45 + 0.55 * (1 - closest / ROADBLOCK_MAX_LEAD);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ff5a45';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('ROADBLOCK AHEAD', WIDTH / 2, 92);
+    ctx.globalAlpha = 0.6 + 0.4 * (1 - closest / ROADBLOCK_MAX_LEAD);
+    this.notice('top', COLOUR.bad, [
+      { text: 'ROADBLOCK AHEAD', size: SIZE.title, weight: 800, colour: COLOUR.bad },
+    ]);
     ctx.globalAlpha = 1;
   }
 
@@ -833,17 +907,12 @@ export class Hud {
   private shredded(world: CityWorld): void {
     const { ctx } = this;
     if (world.shredded <= 0) return;
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffa23a';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('TYRES SHREDDED', WIDTH / 2, HEIGHT - 96);
-
-    const width = 220;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(WIDTH / 2 - width / 2, HEIGHT - 86, width, 6);
-    ctx.fillStyle = '#ffa23a';
-    ctx.fillRect(WIDTH / 2 - width / 2, HEIGHT - 86, width * (world.shredded / SHRED_TIME), 6);
+    const w = 248;
+    const x = this.centre - w / 2;
+    const y = this.touch?.active ? this.fromTop(48) : this.fromFoot(48);
+    panel(ctx, x, y, w, 48, COLOUR.hot);
+    this.say('TYRES SHREDDED', this.centre, y + 26, 18, 800, COLOUR.hot, 'center');
+    meter(ctx, x + PAD, y + 35, w - PAD * 2, 6, world.shredded / SHRED_TIME, COLOUR.hot);
   }
 
   /**
@@ -856,29 +925,35 @@ export class Hud {
   private collection(world: CityWorld): void {
     const { ctx } = this;
     const found = world.collectibles;
+    const w = MINIMAP_SIZE;
+    const x = WIDTH - 26 - w;
+    const y = this.side;
+    const cells: [string, string][] = [
+      ['BOARDS', `${found.smashed.size}/${found.billboards.length}`],
+      ['CAMERAS', `${found.clockedCount}/${found.cameras.length}`],
+      ['CARS', `${world.finds.owned.size}/${world.city.finds.length + 1}`],
+    ];
+    panel(ctx, x, y, w, 46);
+    cells.forEach(([label, value], i) => {
+      const cx = x + (w / 3) * (i + 0.5);
+      this.say(value, cx, y + 21, SIZE.body, 800, COLOUR.text, 'center');
+      this.say(label, cx, y + 38, SIZE.label, 600, COLOUR.soft, 'center');
+    });
+  }
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(
-      `BILLBOARDS ${found.smashed.size}/${found.billboards.length}   ` +
-        `CAMERAS ${found.clockedCount}/${found.cameras.length}   ` +
-        `CARS ${world.finds.owned.size}/${world.city.finds.length + 1}   ${controlName('map')} MAP`,
-      WIDTH - 26,
-      MINIMAP_SIZE + 48,
-    );
-
-    const flash = found.flash;
+  /** What the last speed camera saw (#93). */
+  private clocked(world: CityWorld): void {
+    const flash = world.collectibles.flash;
     if (!flash) return;
     const kmh = Math.round(flash.speed * DISPLAY_MAX_KMH);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = flash.best ? '#ffd166' : 'rgba(255, 255, 255, 0.7)';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText(
-      flash.best ? `CLOCKED ${kmh} km/h - BEST` : `CLOCKED ${kmh} km/h`,
-      WIDTH / 2,
-      HEIGHT - 130,
-    );
+    this.notice('foot', flash.best ? COLOUR.warn : COLOUR.accent, [
+      {
+        text: flash.best ? `CLOCKED ${kmh} km/h - BEST` : `CLOCKED ${kmh} km/h`,
+        size: SIZE.title,
+        weight: 800,
+        colour: flash.best ? COLOUR.warn : COLOUR.text,
+      },
+    ]);
   }
 
   /**
@@ -891,7 +966,6 @@ export class Hud {
   private event(world: CityWorld): void {
     const { ctx } = this;
     const race = world.race;
-    ctx.textAlign = 'center';
 
     if (world.claim.state !== 'idle') {
       this.claim(world);
@@ -904,195 +978,64 @@ export class Hud {
     }
 
     if (race.state === 'idle') {
-      // The same order ENTER is read in: a race the rival will take beats an
-      // ambush on the same spot. The HUD used to ask the other way round, and
-      // on the Marrow Field Run's start - where an ambush spot sits on the
-      // line - it offered the ambush while ENTER started the race.
-      const racing = world.atRivalStart !== null || world.atStartLine !== null;
-      const spot = racing ? null : world.atAmbush;
-      if (spot) {
-        ctx.fillStyle = '#ff5a45';
-        ctx.font = '700 22px system-ui, sans-serif';
-        ctx.fillText(`AMBUSH  ·  HEAT ${spot.level}`, WIDTH / 2, HEIGHT - 150);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.font = '600 15px system-ui, sans-serif';
-        ctx.fillText(`${controlName('confirm')} or BURNOUT  -  surrounded, engine off, get out`, WIDTH / 2, HEIGHT - 126);
-        return;
-      }
-
-      // A rival's own line (#419): who, and what they drive.
-      const rivalStart = world.atRivalStart;
-      const challenger = world.currentRival;
-      if (rivalStart && challenger) {
-        ctx.fillStyle = RIVAL_COLOUR;
-        ctx.font = '700 22px system-ui, sans-serif';
-        ctx.fillText(
-          `RIVAL  ·  #${challenger.rank} ${challenger.name.toUpperCase()}  ·  ${rivalStart.name.toUpperCase()}`,
-          WIDTH / 2,
-          HEIGHT - 150,
-        );
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.font = '600 15px system-ui, sans-serif';
-        ctx.fillText(
-          `${controlName('confirm')} or BURNOUT  -  ${rivalStart.laps} laps, then wreck the ${challenger.car} to take it`,
-          WIDTH / 2,
-          HEIGHT - 126,
-        );
-        this.eventCard(world);
-        return;
-      }
-
-      const route = world.atStartLine;
-      if (!route) {
-        // Near one, but not on it. The invite below only shows inside
-        // `ROUTE_START_RANGE`, which is 28 m - no help at all when the problem
-        // is finding a start line rather than reading one (#213). This is the
-        // approach: near enough to steer for, quiet enough not to be a nag.
-        let near: CityRoute | null = null;
-        // Four times the range you can start from, not more: the six starts
-        // sit within about 1.5 km of the middle of the map, so a wider cue
-        // would be on screen most of the time downtown - and a prompt that is
-        // always there is a prompt nobody reads.
-        let gap = ROUTE_START_RANGE * 4;
-        for (const candidate of world.city.routes) {
-          const away = Math.hypot(candidate.start.x - world.x, candidate.start.z - world.z);
-          if (away < gap) {
-            gap = away;
-            near = candidate;
-          }
-        }
-        if (!near) return;
-        ctx.fillStyle = near.kind === 'speedrun' ? 'rgba(255, 159, 69, 0.75)' : 'rgba(127, 227, 255, 0.75)';
-        ctx.font = '600 14px system-ui, sans-serif';
-        ctx.fillText(
-          `${near.name.toUpperCase()}  ${Math.round(gap / UNITS_PER_METRE)} m  -  drive onto the marker`,
-          WIDTH / 2,
-          HEIGHT - 132,
-        );
-        return;
-      }
-      // This car's event here (M12), under its own name. A car without one
-      // on this route says so rather than offering a race that will not start.
-      const event = world.eventOn(route);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 22px system-ui, sans-serif';
-      ctx.fillText(
-        `${(event?.name ?? route.name).toUpperCase()}   ${route.kind === 'speedrun' ? 'SPEED RUN' : route.kind === 'sprint' ? 'SPRINT' : 'CIRCUIT'}`,
-        WIDTH / 2,
-        HEIGHT - 150,
-      );
-      if (!event) {
-        ctx.font = '600 15px system-ui, sans-serif';
-        ctx.fillStyle = '#ffd166';
-        ctx.fillText(`No event here for the ${world.car.name}`, WIDTH / 2, HEIGHT - 126);
-        return;
-      }
-      const best = world.results.get(event.id);
-      if (best !== undefined) {
-        ctx.font = '600 12px system-ui, sans-serif';
-        ctx.fillStyle = best === 1 ? '#5adc82' : 'rgba(255, 255, 255, 0.7)';
-        ctx.fillText(`${route.name.toUpperCase()}  ·  BEST ${ORDINALS[best]?.toUpperCase() ?? best}`, WIDTH / 2, HEIGHT - 176);
-      }
-      // An ordinary race (#419): open to anyone, and over at the finish.
-      ctx.font = '600 15px system-ui, sans-serif';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.fillText(
-        route.kind === 'speedrun'
-          ? `${controlName('confirm')} or BURNOUT  -  one lap, on average speed`
-          : route.kind === 'sprint'
-            ? `${controlName('confirm')} or BURNOUT  -  ${(route.length / UNITS_PER_METRE / 1000).toFixed(1)} km to the finish against a field of ${FIELD_SIZE + 1}`
-            : `${controlName('confirm')} or BURNOUT  -  ${route.laps} laps against a field of ${FIELD_SIZE + 1}`,
-        WIDTH / 2,
-        HEIGHT - 126,
-      );
-      this.eventCard(world);
+      this.offer(world);
       return;
     }
 
     if (race.state === 'countdown') {
+      const challenger = race.challenger;
+      if (challenger) {
+        this.notice('top', RIVAL_COLOUR, [
+          { text: `#${challenger.rank}  ${challenger.name.toUpperCase()}`, size: SIZE.title, weight: 800, colour: RIVAL_COLOUR },
+          { text: `a field of ${race.runners}`, size: SIZE.body },
+        ]);
+      }
       // Over the course the lights have not started, so there is no number to
       // show: the course is the subject, and a 3 hanging for twelve seconds
       // would read as a frozen game (#359).
       if (this.flyover && race.route) {
         const km = race.route.length / UNITS_PER_METRE / 1000;
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '800 44px system-ui, sans-serif';
-        ctx.fillText(race.route.name.toUpperCase(), WIDTH / 2, HEIGHT - 120);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.font = '500 16px system-ui, sans-serif';
-        ctx.fillText(
-          `${race.route.laps} ${race.route.laps === 1 ? 'lap' : 'laps'}  ·  ${km.toFixed(1)} km a lap`,
-          WIDTH / 2,
-          HEIGHT - 92,
-        );
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-        ctx.font = '600 13px system-ui, sans-serif';
-        ctx.fillText(`${controlName('confirm')} - skip`, WIDTH / 2, HEIGHT - 60);
+        this.notice('foot', COLOUR.accent, [
+          { text: race.route.name.toUpperCase(), size: 38, weight: 800, colour: COLOUR.text },
+          { text: `${race.route.laps} ${race.route.laps === 1 ? 'lap' : 'laps'}  ·  ${km.toFixed(1)} km a lap`, size: SIZE.body },
+          { text: `${controlName('confirm')} - skip`, size: SIZE.label },
+        ]);
       } else {
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '800 120px system-ui, sans-serif';
-        ctx.fillText(String(Math.max(1, Math.ceil(race.countdown))), WIDTH / 2, HEIGHT / 2 + 40);
-      }
-      const challenger = race.challenger;
-      if (challenger) {
-        ctx.fillStyle = challenger.color;
-        ctx.font = '700 20px system-ui, sans-serif';
-        ctx.fillText(
-          `#${challenger.rank}  ${challenger.name.toUpperCase()}`,
-          WIDTH / 2,
-          HEIGHT / 2 - 90,
-        );
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-        ctx.font = '500 14px system-ui, sans-serif';
-        ctx.fillText(`a field of ${race.runners}`, WIDTH / 2, HEIGHT / 2 - 66);
+        const y = this.fromMiddle(130);
+        panel(ctx, this.centre - 75, y, 150, 130);
+        this.say(String(Math.max(1, Math.ceil(race.countdown))), this.centre, y + 103, 104, 800, COLOUR.text, 'center');
       }
       return;
     }
 
     if (race.state === 'finished') {
-      ctx.fillStyle = race.won ? 'rgba(0, 50, 20, 0.5)' : 'rgba(50, 0, 0, 0.5)';
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = race.won ? '#5adc82' : '#ff5a5a';
-      ctx.font = '800 68px system-ui, sans-serif';
-      ctx.fillText(race.won ? 'YOU WIN' : 'YOU LOSE', WIDTH / 2, HEIGHT / 2);
-
-      // What just happened, in the terms the event was scored in.
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.font = '500 20px system-ui, sans-serif';
-      ctx.fillText(
-        race.isSpeedRun
-          ? `${Math.round(race.average * DISPLAY_MAX_KMH)} km/h average, ` +
+      const lines: Line[] = [
+        {
+          text: race.won ? 'YOU WIN' : 'YOU LOSE',
+          size: SIZE.big,
+          weight: 800,
+          colour: race.won ? COLOUR.good : COLOUR.bad,
+        },
+        // What just happened, in the terms the event was scored in.
+        {
+          text: race.isSpeedRun
+            ? `${Math.round(race.average * DISPLAY_MAX_KMH)} km/h average, ` +
               `target ${Math.round(race.targetAverage * DISPLAY_MAX_KMH)}`
-          : `${ORDINALS[race.position] ?? race.position} of ${race.runners}`,
-        WIDTH / 2,
-        HEIGHT / 2 + 36,
-      );
-
-      // And what happens next, which is the half the playtest was missing
-      // (#219). Winning a circuit does not move the ladder: the rival runs and
-      // has to be caught (#66), so the banner comes down onto a pursuit that
-      // has already started. Saying nothing about that made a win read as the
-      // game doing something inexplicable.
-      const beaten = race.challenger;
-      if (race.won && beaten && world.claim.state !== 'idle') {
-        ctx.fillStyle = '#ffd166';
-        ctx.font = '700 22px system-ui, sans-serif';
-        ctx.fillText(
-          `#${beaten.rank} ${beaten.name.toUpperCase()} IS RUNNING - RUN THEM DOWN`,
-          WIDTH / 2,
-          HEIGHT / 2 + 78,
-        );
-      } else if (!race.won) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-        ctx.font = '500 17px system-ui, sans-serif';
-        ctx.fillText(
-          race.position <= 2
-            ? 'A part earned anyway - top two counts'
-            : 'Drive back to the start line to try again',
-          WIDTH / 2,
-          HEIGHT / 2 + 76,
-        );
+            : `${ORDINALS[race.position] ?? race.position} of ${race.runners}`,
+          size: SIZE.title,
+          colour: COLOUR.text,
+        },
+      ];
+      if (!race.won) {
+        lines.push({
+          text:
+            race.position <= 2
+              ? 'A part earned anyway - top two counts'
+              : 'Drive back to the start line to try again',
+          size: SIZE.body,
+        });
       }
+      this.notice('middle', race.won ? COLOUR.good : COLOUR.bad, lines);
       return;
     }
 
@@ -1107,39 +1050,150 @@ export class Hud {
       return;
     }
 
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
     // A sprint has no laps (#397): how far is left is the number that matters.
     const sprint = route.kind === 'sprint';
-    ctx.fillText(sprint ? 'KM' : 'LAP', WIDTH / 2 - 90, 40);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 26px ui-monospace, "SF Mono", Menlo, monospace';
     const left = (guideLeft(world) ?? 0) / UNITS_PER_METRE / 1000;
-    ctx.fillText(
-      sprint ? left.toFixed(1) : `${Math.min(route.laps, race.lap + 1)}/${route.laps}`,
-      WIDTH / 2 - 50,
-      42,
-    );
+    const place = race.position;
+    const w = 272;
+    const h = sprint ? 40 : 62;
+    const x = this.centre - w / 2;
+    const y = this.fromTop(h);
+    panel(ctx, x, y, w, h);
+    this.say(sprint ? 'KM' : 'LAP', x + 20, y + 28, SIZE.label, 700, COLOUR.soft);
+    this.say(sprint ? left.toFixed(1) : `${Math.min(route.laps, race.lap + 1)}/${route.laps}`, x + 50, y + 30, 26, 800, COLOUR.text);
+    this.say('POS', x + 134, y + 28, SIZE.label, 700, COLOUR.soft);
+    this.say(`${ORDINALS[place] ?? place}/${race.runners}`, x + 166, y + 30, 26, 800, place === 1 ? COLOUR.good : COLOUR.hot);
     // And how far to the flag over every lap still to run, the owner's ask on
     // the route line (#443): the lap count says where you are, not how far.
-    if (!sprint) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.font = '600 14px system-ui, sans-serif';
-      ctx.fillText(`${left.toFixed(1)} km to the finish`, WIDTH / 2, 66);
-      ctx.textAlign = 'left';
-    }
-
-    const place = race.position;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('POS', WIDTH / 2 + 30, 40);
-    ctx.fillStyle = place === 1 ? '#5adc82' : '#ff9f45';
-    ctx.font = '700 26px ui-monospace, "SF Mono", Menlo, monospace';
-    ctx.fillText(`${ORDINALS[place] ?? place}/${race.runners}`, WIDTH / 2 + 70, 42);
+    if (!sprint) this.say(`${left.toFixed(1)} km to the finish`, this.centre, y + 52, SIZE.body, 600, COLOUR.soft, 'center');
 
     this.arrow(world);
+  }
+
+  /** What can be started from here, or the nearest start line there is. */
+  private offer(world: CityWorld): void {
+    // The Quick Menu lists the events itself, and a bust or the river is over it.
+    if (this.wheel || world.busted || world.dunked > 0) return;
+    // The same order ENTER is read in: a race the rival will take beats an
+    // ambush on the same spot. The HUD used to ask the other way round, and
+    // on the Marrow Field Run's start - where an ambush spot sits on the
+    // line - it offered the ambush while ENTER started the race.
+    const racing = world.atRivalStart !== null || world.atStartLine !== null;
+    const spot = racing ? null : world.atAmbush;
+    const start = `${controlName('confirm')} or BURNOUT  -  `;
+    if (spot) {
+      this.notice('foot', COLOUR.bad, [
+        { text: `AMBUSH  ·  HEAT ${spot.level}`, size: SIZE.title, weight: 800, colour: COLOUR.bad },
+        { text: `${start}surrounded, engine off, get out`, size: SIZE.body, colour: COLOUR.text },
+      ]);
+      return;
+    }
+
+    // A rival's own line (#419): who, and what they drive.
+    const rivalStart = world.atRivalStart;
+    const challenger = world.currentRival;
+    if (rivalStart && challenger) {
+      this.notice('foot', RIVAL_COLOUR, [
+        {
+          text: `RIVAL  ·  #${challenger.rank} ${challenger.name.toUpperCase()}  ·  ${rivalStart.name.toUpperCase()}`,
+          size: SIZE.title,
+          weight: 800,
+          colour: RIVAL_COLOUR,
+        },
+        {
+          text: `${start}${rivalStart.laps} laps, then wreck the ${challenger.car} to take it`,
+          size: SIZE.body,
+          colour: COLOUR.text,
+        },
+        ...this.purse(world),
+      ]);
+      return;
+    }
+
+    const route = world.atStartLine;
+    if (!route) {
+      // Not while they are after you: that is no time for directions to a race.
+      if (world.police.state !== 'clear') return;
+      // Near one, but not on it. The invite below only shows inside
+      // `ROUTE_START_RANGE`, which is 28 m - no help at all when the problem
+      // is finding a start line rather than reading one (#213). This is the
+      // approach: near enough to steer for, quiet enough not to be a nag.
+      let near: CityRoute | null = null;
+      // Four times the range you can start from, not more: the six starts
+      // sit within about 1.5 km of the middle of the map, so a wider cue
+      // would be on screen most of the time downtown - and a prompt that is
+      // always there is a prompt nobody reads.
+      let gap = ROUTE_START_RANGE * 4;
+      for (const candidate of world.city.routes) {
+        const away = Math.hypot(candidate.start.x - world.x, candidate.start.z - world.z);
+        if (away < gap) {
+          gap = away;
+          near = candidate;
+        }
+      }
+      if (!near) return;
+      this.notice('foot', near.kind === 'speedrun' ? COLOUR.hot : COLOUR.accent, [
+        {
+          text: `${near.name.toUpperCase()}  ${Math.round(gap / UNITS_PER_METRE)} m  -  drive onto the marker`,
+          size: SIZE.body,
+          colour: COLOUR.text,
+        },
+      ]);
+      return;
+    }
+    // This car's event here (M12), under its own name. A car without one
+    // on this route says so rather than offering a race that will not start.
+    const event = world.eventOn(route);
+    const title: Line = {
+      text: `${(event?.name ?? route.name).toUpperCase()}   ${route.kind === 'speedrun' ? 'SPEED RUN' : route.kind === 'sprint' ? 'SPRINT' : 'CIRCUIT'}`,
+      size: SIZE.title,
+      weight: 800,
+      colour: COLOUR.text,
+    };
+    if (!event) {
+      this.notice('foot', COLOUR.warn, [
+        title,
+        { text: `No event here for the ${world.car.name}`, size: SIZE.body, colour: COLOUR.warn },
+      ]);
+      return;
+    }
+    const lines = [title];
+    const best = world.results.get(event.id);
+    if (best !== undefined) {
+      lines.unshift({
+        text: `${route.name.toUpperCase()}  ·  BEST ${ORDINALS[best]?.toUpperCase() ?? best}`,
+        size: SIZE.label,
+        colour: best === 1 ? COLOUR.good : COLOUR.soft,
+      });
+    }
+    // An ordinary race (#419): open to anyone, and over at the finish.
+    lines.push({
+      text:
+        start +
+        (route.kind === 'speedrun'
+          ? 'one lap, on average speed'
+          : route.kind === 'sprint'
+            ? `${(route.length / UNITS_PER_METRE / 1000).toFixed(1)} km to the finish against a field of ${FIELD_SIZE + 1}`
+            : `${route.laps} laps against a field of ${FIELD_SIZE + 1}`),
+      size: SIZE.body,
+      colour: COLOUR.text,
+    });
+    this.notice('foot', COLOUR.accent, [...lines, ...this.purse(world)]);
+  }
+
+  /** How hard, and what each place pays (#357), before you commit to it. */
+  private purse(world: CityWorld): Line[] {
+    const card = world.eventCard;
+    if (!card) return [];
+    const places = card.purse.map((rep, i) => `${['1ST', '2ND', '3RD'][i]} ${rep.toLocaleString('en-US')}`);
+    return [
+      {
+        text: `${card.difficulty}   ·   ${places.join('   ')}  REP`,
+        size: SIZE.body,
+        weight: 700,
+        colour: card.difficulty === 'EASY' ? COLOUR.good : card.difficulty === 'MEDIUM' ? COLOUR.warn : COLOUR.bad,
+      },
+    ];
   }
 
   /**
@@ -1153,51 +1207,64 @@ export class Hud {
   private claim(world: CityWorld): void {
     const { ctx } = this;
     const claim = world.claim;
-    ctx.textAlign = 'center';
 
     if (claim.state !== 'running') {
       const took = claim.state === 'won';
-      ctx.fillStyle = took ? '#5adc82' : '#ff5a5a';
-      ctx.font = '800 60px system-ui, sans-serif';
-      ctx.fillText(took ? 'CAR CLAIMED' : 'THEY GOT AWAY', WIDTH / 2, HEIGHT / 2 - 40);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.font = '500 20px system-ui, sans-serif';
-      ctx.fillText(
-        took
-          ? `${claim.rival?.car ?? 'their car'} is yours`
-          : `beat ${claim.rival?.name ?? 'them'} again` +
-              (claim.hurt ? `  ·  the car stays ${Math.round(claim.hurt.damage * 100)}% wrecked` : ''),
-        WIDTH / 2,
-        HEIGHT / 2 - 6,
-      );
+      const lines: Line[] = [
+        { text: took ? 'CAR CLAIMED' : 'THEY GOT AWAY', size: SIZE.big, weight: 800, colour: took ? COLOUR.good : COLOUR.bad },
+        {
+          text: took ? `${claim.rival?.car ?? 'their car'} is yours` : `Beat ${claim.rival?.name ?? 'them'} again for another go`,
+          size: SIZE.title,
+          colour: COLOUR.text,
+        },
+      ];
+      if (!took && claim.hurt) {
+        lines.push({
+          text: `Their car stays ${Math.round(claim.hurt.damage * 100)}% wrecked until then`,
+          size: SIZE.body,
+          colour: COLOUR.warn,
+        });
+      }
+      this.notice('middle', took ? COLOUR.good : COLOUR.bad, lines);
       return;
     }
 
+    // And what happens next, which is the half the playtest was missing
+    // (#219). Winning a circuit does not move the ladder: the rival runs and
+    // has to be caught (#66), so the win comes down onto a pursuit that has
+    // already started. Saying nothing about that made a win read as the game
+    // doing something inexplicable.
+    if (world.race.state === 'finished' && world.race.won) {
+      this.notice('middle', COLOUR.good, [
+        { text: 'YOU WIN', size: SIZE.big, weight: 800, colour: COLOUR.good },
+        {
+          text: `#${claim.rival?.rank} ${claim.rival?.name.toUpperCase()} IS RUNNING - RUN THEM DOWN`,
+          size: SIZE.body,
+          weight: 700,
+          colour: COLOUR.warn,
+        },
+      ]);
+    }
+
     const runner = claim.runner;
-    ctx.fillStyle = '#ffd166';
-    ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(
-      `WRECK ${claim.rival?.name.toUpperCase() ?? 'THEM'}`,
-      WIDTH / 2,
-      36,
-    );
-
-    const width = 260;
-    const x = WIDTH / 2 - width / 2;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(x, 48, width, 8);
-    ctx.fillStyle = '#ff5a45';
-    ctx.fillRect(x, 48, width * claim.damage, 8);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-    ctx.font = '600 13px system-ui, sans-serif';
     const gap = runner ? Math.hypot(runner.x - world.x, runner.z - world.z) : 0;
     const losing = gap > CLAIM_LOSE_RANGE;
-    ctx.fillText(
-      `${Math.round(claim.left)}s   ·   ${Math.round(gap / UNITS_PER_METRE)} m` +
-        `${losing ? '   ·   LOSING THEM' : ''}`,
-      WIDTH / 2,
-      74,
+    const w = 300;
+    const x = this.centre - w / 2;
+    const y = this.fromTop(78);
+    panel(ctx, x, y, w, 78, losing ? COLOUR.bad : RIVAL_COLOUR);
+    this.say(`WRECK ${claim.rival?.name.toUpperCase() ?? 'THEM'}`, this.centre, y + 24, 20, 800, RIVAL_COLOUR, 'center');
+    this.say('THEIR DAMAGE', x + PAD, y + 45, SIZE.label, 700, COLOUR.soft);
+    meter(ctx, x + 112, y + 36, w - 112 - PAD - 40, 9, claim.damage, COLOUR.bad);
+    this.say(`${Math.round(claim.damage * 100)}%`, x + w - PAD, y + 45, SIZE.label, 700, COLOUR.text, 'right');
+    this.say(
+      `${Math.round(claim.left)}s   ·   ${Math.round(gap / UNITS_PER_METRE)} m${losing ? '   ·   LOSING THEM' : ''}`,
+      this.centre,
+      y + 67,
+      SIZE.body,
+      700,
+      losing ? COLOUR.bad : COLOUR.text,
+      'center',
     );
   }
 
@@ -1208,9 +1275,7 @@ export class Hud {
    * how long they had you, which is the number worth remembering.
    */
   private ambush(world: CityWorld): void {
-    const { ctx } = this;
     const run = world.ambush;
-    ctx.textAlign = 'center';
 
     if (run.state === 'running') {
       // The clock against the target (#358): the reference puts the target
@@ -1218,28 +1283,27 @@ export class Hud {
       // small and the time big, and the time turns from white to red once the
       // target has gone.
       const over = run.elapsed > run.target;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-      ctx.font = '600 13px system-ui, sans-serif';
-      ctx.fillText(`AMBUSH  ·  TARGET ${run.target.toFixed(1)}`, WIDTH / 2, 34);
-      ctx.fillStyle = over ? '#ff5a45' : '#ffffff';
-      ctx.font = '700 44px ui-monospace, "SF Mono", Menlo, monospace';
-      ctx.fillText(run.elapsed.toFixed(1), WIDTH / 2, 76);
+      this.notice('top', COLOUR.bad, [
+        { text: `AMBUSH  ·  TARGET ${run.target.toFixed(1)}${over ? '  ·  LATE' : ''}`, size: SIZE.label, weight: 700 },
+        { text: run.elapsed.toFixed(1), size: 40, weight: 800, colour: over ? COLOUR.bad : COLOUR.text },
+      ]);
       return;
     }
 
     const escaped = run.state === 'escaped';
     const won = escaped && run.inTime;
-    ctx.fillStyle = won ? '#5adc82' : escaped ? '#ffd166' : '#ff5a5a';
-    ctx.font = '800 60px system-ui, sans-serif';
-    ctx.fillText(won ? 'CLEAR' : escaped ? 'OUT, TOO LATE' : 'CAUGHT', WIDTH / 2, HEIGHT / 2 - 40);
-    if (!escaped) return;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.font = '500 20px system-ui, sans-serif';
-    ctx.fillText(
-      `out in ${run.elapsed.toFixed(1)}s of ${run.target.toFixed(1)} at heat ${run.level}`,
-      WIDTH / 2,
-      HEIGHT / 2 - 6,
-    );
+    const colour = won ? COLOUR.good : escaped ? COLOUR.warn : COLOUR.bad;
+    const lines: Line[] = [
+      { text: won ? 'CLEAR' : escaped ? 'OUT, TOO LATE' : 'CAUGHT', size: SIZE.big, weight: 800, colour },
+    ];
+    if (escaped) {
+      lines.push({
+        text: `out in ${run.elapsed.toFixed(1)}s of ${run.target.toFixed(1)} at heat ${run.level}`,
+        size: SIZE.title,
+        colour: COLOUR.text,
+      });
+    }
+    this.notice('middle', colour, lines);
   }
 
   /**
@@ -1255,32 +1319,23 @@ export class Hud {
     const average = Math.round(race.average * DISPLAY_MAX_KMH);
     const target = Math.round(race.targetAverage * DISPLAY_MAX_KMH);
     const beating = race.average >= race.targetAverage;
+    const colour = beating ? COLOUR.good : COLOUR.hot;
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('AVERAGE', WIDTH / 2, 34);
-
-    ctx.fillStyle = beating ? '#5adc82' : '#ff9f45';
-    ctx.font = '700 54px ui-monospace, "SF Mono", Menlo, monospace';
-    ctx.fillText(String(average), WIDTH / 2, 82);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.font = '500 14px system-ui, sans-serif';
-    ctx.fillText(`target ${target} km/h`, WIDTH / 2, 104);
+    const w = 288;
+    const x = this.centre - w / 2;
+    const y = this.fromTop(104);
+    panel(ctx, x, y, w, 104, colour);
+    this.say('AVERAGE', this.centre, y + 19, SIZE.label, 700, COLOUR.soft, 'center');
+    this.say(String(average), this.centre, y + 62, 48, 800, colour, 'center');
+    this.say(`target ${target} km/h  ·  ${beating ? 'ahead' : 'behind'}`, this.centre, y + 80, SIZE.body, 600, COLOUR.text, 'center');
 
     // A bar, so how far off it you are is readable without doing arithmetic
     // at two hundred kilometres an hour.
-    const width = 260;
-    const x = WIDTH / 2 - width / 2;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(x, 114, width, 6);
-    ctx.fillStyle = beating ? '#5adc82' : '#ff9f45';
-    const filled = Math.max(0, Math.min(1.3, race.average / Math.max(0.01, race.targetAverage)));
-    ctx.fillRect(x, 114, (width * filled) / 1.3, 6);
+    const bar = w - PAD * 2;
+    meter(ctx, x + PAD, y + 90, bar, 6, race.average / Math.max(0.01, race.targetAverage) / 1.3, colour);
     // Where the target sits on it.
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + width / 1.3 - 1, 111, 2, 12);
+    ctx.fillStyle = COLOUR.text;
+    ctx.fillRect(x + PAD + bar / 1.3 - 1, y + 87, 2, 12);
   }
 
   /**
@@ -1301,7 +1356,7 @@ export class Hud {
     const gap = Math.hypot(dx, dz);
 
     ctx.save();
-    ctx.translate(WIDTH / 2, world.race.isSpeedRun ? 158 : 100);
+    ctx.translate(this.centre, this.fromTop(46) + 24);
     ctx.rotate(-bearing);
     ctx.beginPath();
     ctx.moveTo(0, -22);
@@ -1310,7 +1365,11 @@ export class Hud {
     ctx.lineTo(-15, 14);
     ctx.closePath();
     // Brighter the closer the gate is, so it reads as an approach.
-    ctx.fillStyle = gap < ROUTE_START_RANGE * 4 ? '#5adc82' : '#7fe3ff';
+    ctx.fillStyle = gap < ROUTE_START_RANGE * 4 ? COLOUR.good : COLOUR.accent;
+    // An outline, because cyan on a noon sky is two pale blues.
+    ctx.strokeStyle = COLOUR.solid;
+    ctx.lineWidth = 6;
+    ctx.stroke();
     ctx.fill();
     ctx.restore();
   }
@@ -1335,9 +1394,9 @@ export class Hud {
     }
 
     const view = wheel.view(world);
-    const x = 34;
-    const width = 440;
-    const top = 88;
+    const x = EDGE;
+    const width = 450;
+    const top = 90;
     const row = 27;
     const first = top + view.path.length * row + 6;
 
@@ -1350,53 +1409,38 @@ export class Hud {
       ];
     }
 
-    /** A slanted bar, the reference's one shape. */
+    /** A slanted bar: the panel's own shape, cut over its whole height. */
     const bar = (bx: number, by: number, w: number, fill: string) => {
-      const lean = 10;
+      angled(ctx, bx, by, w, row - 4, row - 4);
       ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.moveTo(bx + lean, by);
-      ctx.lineTo(bx + w, by);
-      ctx.lineTo(bx + w - lean, by + row - 4);
-      ctx.lineTo(bx, by + row - 4);
-      ctx.closePath();
       ctx.fill();
     };
 
-    ctx.textAlign = 'left';
     // The path: the menu's name, then each level you have gone into.
     view.path.forEach((step, i) => {
       const y = top + i * row;
       const last = i === view.path.length - 1;
-      bar(x, y, i === 0 ? 190 : 300, i === 0 ? 'rgba(40, 120, 190, 0.92)' : 'rgba(8, 12, 18, 0.85)');
-      ctx.fillStyle = '#ffffff';
-      ctx.font = i === 0 ? 'italic 800 15px system-ui, sans-serif' : '800 13px system-ui, sans-serif';
+      bar(x, y, i === 0 ? 190 : 300, i === 0 ? COLOUR.accent : COLOUR.solid);
       const count = last && view.total > view.rows.length
         ? `   ${view.from + 1}-${view.from + view.rows.length} of ${view.total}`
         : '';
-      ctx.fillText(step.toUpperCase() + count, x + 22, y + 17);
+      this.say(step.toUpperCase() + count, x + 22, y + 17, i === 0 ? SIZE.body : 13, 800, i === 0 ? INK : COLOUR.text);
     });
 
     for (let i = 0; i < view.rows.length; i++) {
       const entry = view.rows[i];
       const y = first + i * row;
       const on = i === view.cursor;
-      ctx.globalAlpha = entry.available ? 1 : 0.55;
-      // The row under the cursor is lit, as the reference lights it.
-      bar(x + 16, y, width - 16, on ? 'rgba(245, 248, 250, 0.95)' : 'rgba(12, 22, 32, 0.82)');
-
-      ctx.fillStyle = on ? '#0c1620' : '#ffffff';
-      ctx.font = '700 13px system-ui, sans-serif';
-      ctx.fillText(entry.label.toUpperCase(), x + 36, y + 16);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = on ? 'rgba(12, 22, 32, 0.7)' : 'rgba(255, 255, 255, 0.6)';
-      ctx.font = '500 11px system-ui, sans-serif';
-      ctx.fillText(entry.detail, x + width - 44, y + 16);
-      ctx.textAlign = 'left';
+      const ink = on ? INK : entry.available ? COLOUR.text : COLOUR.soft;
+      // The row under the cursor is lit, as the reference lights it. What
+      // cannot be picked keeps its dark bar and dims its words: a bar you can
+      // see the street through is a row nobody can read.
+      bar(x + 16, y, width - 16, on ? (entry.available ? '#f2fbff' : '#a9bcc6') : COLOUR.solid);
+      this.say(entry.label.toUpperCase(), x + 36, y + 16, 13, 700, ink);
+      this.say(entry.detail, x + width - 44, y + 16, SIZE.label, 600, on ? INK : COLOUR.soft, 'right');
 
       if (entry.mark === 'fitted') {
-        ctx.strokeStyle = '#3fbf6a';
+        ctx.strokeStyle = on ? '#0f7a37' : COLOUR.good;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(x + width - 34, y + 11);
@@ -1404,8 +1448,8 @@ export class Hud {
         ctx.lineTo(x + width - 18, y + 5);
         ctx.stroke();
       } else if (entry.mark === 'locked') {
-        ctx.strokeStyle = on ? '#0c1620' : 'rgba(255, 255, 255, 0.8)';
-        ctx.fillStyle = on ? '#0c1620' : 'rgba(255, 255, 255, 0.8)';
+        ctx.strokeStyle = ink;
+        ctx.fillStyle = ink;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(x + width - 26, y + 9, 4, Math.PI, 0);
@@ -1413,7 +1457,7 @@ export class Hud {
         ctx.fillRect(x + width - 32, y + 9, 12, 8);
       } else if (on && entry.opens) {
         // Right does something here.
-        ctx.fillStyle = '#2878be';
+        ctx.fillStyle = '#0f6f92';
         ctx.beginPath();
         ctx.moveTo(x + width - 32, y + 5);
         ctx.lineTo(x + width - 22, y + 11);
@@ -1422,15 +1466,12 @@ export class Hud {
         ctx.fill();
       }
     }
-    ctx.globalAlpha = 1;
 
-    const hintY = first + view.rows.length * row + 12;
+    const hintY = first + view.rows.length * row + 2;
     const hint = `${controlName('quick')} select   ${controlName('quickBack')} back   ${controlName('quickRow')} move`;
-    ctx.font = '600 11px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.7)';
-    ctx.fillRect(x + 16, hintY - 13, Math.max(250, ctx.measureText(hint).width + 20), 19);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-    ctx.fillText(hint, x + 26, hintY);
+    ctx.font = type(SIZE.label);
+    bar(x + 16, hintY, Math.max(250, ctx.measureText(hint).width + 40), COLOUR.panel);
+    this.say(hint, x + 36, hintY + 16, SIZE.label, 600, COLOUR.soft);
 
     if (wheel.branch === 'mods' && wheel.depth === 1) this.loadout(world);
   }
@@ -1439,24 +1480,14 @@ export class Hud {
   private loadout(world: CityWorld): void {
     const { ctx } = this;
     const fitted = MODS.filter((mod) => world.finds.isFitted(world.car.id, mod.id));
-    const w = 300;
-    const x = WIDTH - w - 30;
-    const y = HEIGHT - 60 - (fitted.length + 1) * 32;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.85)';
-    ctx.fillRect(x, y, w, 28);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText(world.car.name, x + 12, y + 19);
     const lines = fitted.length > 0 ? fitted.map((mod) => mod.name.toUpperCase()) : ['STOCK'];
-    lines.forEach((line, i) => {
-      const ly = y + 32 + i * 32;
-      ctx.fillStyle = 'rgba(12, 22, 32, 0.8)';
-      ctx.fillRect(x + 20, ly, w - 20, 26);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillText(line, x + 34, ly + 17);
-    });
+    const w = 250;
+    const h = 38 + lines.length * 22;
+    const x = this.touch?.active ? 500 : WIDTH - 26 - w;
+    const y = HEIGHT - 16 - this.lift - h;
+    panel(ctx, x, y, w, h);
+    this.say(world.car.name, x + PAD, y + 24, SIZE.body, 800, COLOUR.accent);
+    lines.forEach((line, i) => this.say(line, x + PAD, y + 48 + i * 22, 13, 700, COLOUR.text));
   }
 
   /**
@@ -1466,20 +1497,18 @@ export class Hud {
    */
   private storyCaption(world: CityWorld): void {
     const line = world.story.current;
-    if (!line) return;
+    // The Quick Menu is where this goes, and it is what is being read.
+    if (!line || this.wheel) return;
     const { ctx } = this;
     const fade = Math.min(1, line.left * 1.5, (STORY_HOLD - line.left) * 3);
-    ctx.save();
     ctx.globalAlpha = Math.max(0, fade);
-    ctx.font = 'italic 600 17px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    const width = Math.min(WIDTH - 80, ctx.measureText(line.text).width + 48);
-    const y = HEIGHT - 238;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.62)';
-    ctx.fillRect(WIDTH / 2 - width / 2, y - 22, width, 32);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(line.text, WIDTH / 2, y);
-    ctx.restore();
+    this.foot = Math.min(this.foot, this.spoken);
+    this.notice(
+      'foot',
+      COLOUR.accent,
+      this.wrap(line.text, 16, 480).map((text) => ({ text, size: 16, colour: COLOUR.text })),
+    );
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -1494,25 +1523,28 @@ export class Hud {
     const { ctx } = this;
     const lines = world.radio.recent;
     if (lines.length === 0) return;
+    // Lifted over the thumb buttons, it would be in the Quick Menu's rows.
+    if (this.wheel && this.touch?.active) return;
 
-    ctx.textAlign = 'left';
+    const x = EDGE;
+    // Over the nitrous counters, with room kept for two of them so that the
+    // words do not jump each time one comes or goes.
+    const base = this.dash - GAP - Math.max(2, world.nitroCounters.active.length) * 26;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[lines.length - 1 - i];
       // Newest at the bottom of the stack and brightest; the older ones fade
-      // up and out, which is how a scrolling log reads without a box round it.
-      const y = HEIGHT - 190 - this.lift - i * 20;
-      ctx.globalAlpha = Math.max(0, Math.min(1, (RADIO_HOLD - line.age) / 1.2)) * (1 - i * 0.25);
-
-      ctx.fillStyle = VOICES[line.from] ?? '#9fb4c4';
-      ctx.font = '700 11px ui-monospace, "SF Mono", Menlo, monospace';
-      const tag = line.from.toUpperCase();
-      ctx.fillText(tag, 34, y);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-      ctx.font = '500 13px system-ui, sans-serif';
-      ctx.fillText(line.text, 34 + 72, y);
+      // up and out.
+      const y = base - 24 - i * 26;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (RADIO_HOLD - line.age) / 1.2)) * (1 - i * 0.15);
+      ctx.font = type(13);
+      const colour = VOICES[line.from] ?? VOICES.unit;
+      panel(ctx, x, y, 94 + ctx.measureText(line.text).width + PAD, 24, colour);
+      this.say(line.from.toUpperCase(), x + PAD, y + 17, SIZE.label, 800, colour);
+      this.say(line.text, x + 94, y + 17, 13, 600, COLOUR.text);
     }
     ctx.globalAlpha = 1;
+    // The bottom's middle stack passes over it rather than through it.
+    this.spoken = base - lines.length * 26;
   }
 
   /**
@@ -1531,14 +1563,14 @@ export class Hud {
     for (const button of touch.buttons) {
       ctx.beginPath();
       ctx.arc(button.x, button.y, button.r, 0, Math.PI * 2);
-      ctx.fillStyle = button.down ? 'rgba(127, 227, 255, 0.35)' : 'rgba(8, 12, 18, 0.4)';
+      ctx.fillStyle = button.down ? 'rgba(127, 227, 255, 0.45)' : 'rgba(7, 13, 21, 0.55)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.strokeStyle = button.down ? COLOUR.accent : 'rgba(127, 227, 255, 0.55)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.font = `600 ${button.label.length > 1 ? 15 : 24}px system-ui, sans-serif`;
+      ctx.fillStyle = COLOUR.text;
+      ctx.font = type(button.label.length > 1 ? 15 : 24, 700);
       ctx.fillText(button.label, button.x, button.y);
     }
     ctx.textBaseline = 'alphabetic';
@@ -1578,14 +1610,12 @@ export class Hud {
     ctx.fill();
     ctx.restore();
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(127, 227, 255, 0.85)';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(
-      `${(Math.round((guideLeft(world) ?? gap) / UNITS_PER_METRE / 100) / 10).toFixed(1)} km  ${marker.label}`,
-      cx,
-      cy + radius + 18,
-    );
+    const text = `${(Math.round((guideLeft(world) ?? gap) / UNITS_PER_METRE / 100) / 10).toFixed(1)} km  ${marker.label}`;
+    ctx.font = type(SIZE.label, 700);
+    // From the right-hand edge, so a long name runs inwards and not off the screen.
+    const w = Math.max(MINIMAP_SIZE, ctx.measureText(text).width + PAD * 2);
+    panel(ctx, cx + radius - w, cy + radius + 8, w, 24);
+    this.say(text, cx + radius - w / 2, cy + radius + 25, SIZE.label, 700, COLOUR.accent, 'center');
   }
 
   /**
@@ -1614,6 +1644,7 @@ export class Hud {
     // North up *and* east left, which is what a map seen from above with +z up
     // the screen actually is - see `mapping.ts`. This drew +x rightwards and
     // was mirrored east to west, which is what "the map seems flipped" meant.
+    const names: { text: string; x: number; y: number; colour: string }[] = [];
     const px = (x: number) => originX + (bounds.maxX - x) * scale;
     const py = (z: number) => originY + (bounds.maxZ - z) * scale;
 
@@ -1708,14 +1739,7 @@ export class Hud {
       // On whichever side of the marker the name fits: an event near the right
       // edge had its label run off the map, which is how "Ironworks Loop" read
       // as "IRONW".
-      ctx.font = '600 10px system-ui, sans-serif';
-      const label = route.name.toUpperCase();
-      const room = originX + width * scale;
-      const flip = sx + 11 + ctx.measureText(label).width > room;
-      ctx.textAlign = flip ? 'right' : 'left';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.fillText(label, sx + (flip ? -11 : 11), sy + 3.5);
-      ctx.textAlign = 'center';
+      names.push({ text: route.name.toUpperCase(), x: sx, y: sy, colour: COLOUR.text });
     }
 
     // The rival who will race you, on their own line (#419). Only once they
@@ -1726,13 +1750,7 @@ export class Hud {
       const sx = px(rivalRoute.start.x);
       const sy = py(rivalRoute.start.z);
       this.target(sx, sy, RIVAL_COLOUR);
-      ctx.font = '700 10px system-ui, sans-serif';
-      const label = `#${rival.rank} ${rival.name.toUpperCase()}`;
-      const flip = sx + 11 + ctx.measureText(label).width > originX + width * scale;
-      ctx.textAlign = flip ? 'right' : 'left';
-      ctx.fillStyle = RIVAL_COLOUR;
-      ctx.fillText(label, sx + (flip ? -11 : 11), sy + 3.5);
-      ctx.textAlign = 'center';
+      names.unshift({ text: `#${rival.rank} ${rival.name.toUpperCase()}`, x: sx, y: sy, colour: RIVAL_COLOUR });
     }
 
     // The one running from you, on the full map as well: a claim can take you
@@ -1770,9 +1788,9 @@ export class Hud {
       ctx.arc(px(spot.at.x), py(spot.at.z), 5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#ff5a45';
-      ctx.font = '600 10px system-ui, sans-serif';
+      ctx.font = type(SIZE.label, 800);
       ctx.textAlign = 'left';
-      ctx.fillText(String(spot.level), px(spot.at.x) + 6, py(spot.at.z) + 3);
+      ctx.fillText(String(spot.level), px(spot.at.x) + 7, py(spot.at.z) + 4);
     }
     ctx.textAlign = 'center';
     // The repair shops, which is where a pursuit gets taken when the car has
@@ -1843,25 +1861,81 @@ export class Hud {
     ctx.fill();
     ctx.restore();
 
+    // The heat beside each ambush is a name as well: nothing is written over it.
+    const taken = world.openAmbushes.map((spot) => ({ x0: px(spot.at.x) - 6, x1: px(spot.at.x) + 16, y0: py(spot.at.z) - 6, y1: py(spot.at.z) + 6 }));
+    this.names(names, taken, originX, originX + width * scale);
     this.legend(world);
 
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 16px system-ui, sans-serif';
-    ctx.fillText('KESTREL BAY', WIDTH / 2, 28);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillText(
+    this.say('KESTREL BAY', originX + (width * scale) / 2, 28, 18, 800, COLOUR.text, 'center');
+    // The counts are the goal; the pins are what you have found. Said out
+    // loud, or a map with four pins and "57 billboards left" under it
+    // reads as a map that is not working.
+    this.say(
       `${world.collectibles.remaining} billboards left  ·  ` +
         `${world.collectibles.cameras.length - world.collectibles.clockedCount} cameras unclocked` +
         `  ·  ${world.finds.waiting.length} cars still parked` +
-        // The counts are the goal; the pins are what you have found. Said out
-        // loud, or a map with four pins and "57 billboards left" under it
-        // reads as a map that is not working.
         `   (only what you have driven past is marked)`,
       WIDTH / 2,
-      HEIGHT - 20,
+      HEIGHT - 14,
+      SIZE.label,
+      600,
+      COLOUR.soft,
+      'center',
     );
+  }
+
+  /**
+   * The names on the map, each on whichever side of its marker is free.
+   *
+   * Seventeen events in one city, several of them starting a few streets apart:
+   * all written to the right of their rings, half were printed through each
+   * other. The first place that touches no other name and no ring wins, and the
+   * last resort is the one place that is at least on the map.
+   */
+  private names(
+    names: { text: string; x: number; y: number; colour: string }[],
+    taken: { x0: number; x1: number; y0: number; y1: number }[],
+    minX: number,
+    maxX: number,
+  ): void {
+    const { ctx } = this;
+    ctx.font = type(SIZE.label, 700);
+    const boxes = [
+      ...taken,
+      ...names.map((name) => ({ x0: name.x - 7, x1: name.x + 7, y0: name.y - 7, y1: name.y + 7 })),
+    ];
+    for (const name of names) {
+      const w = ctx.measureText(name.text).width;
+      const spots: [number, number][] = [];
+      for (const dy of [0, -11, 11, -20, 20, -32, 32, -44, 44]) {
+        spots.push([name.x + 11, name.y + dy], [name.x - 11 - w, name.y + dy], [name.x - w / 2, name.y + dy]);
+      }
+      const box = ([x, y]: [number, number]) => ({ x0: x - 2, x1: x + w + 2, y0: y - 6, y1: y + 6 });
+      const inside = spots.filter(([x]) => x >= minX && x + w <= maxX);
+      const spot =
+        inside.find((at) => {
+          const b = box(at);
+          return !boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+        }) ??
+        inside[0] ??
+        spots[0];
+      boxes.push(box(spot));
+      // Joined to its ring once it is too far off to be obvious.
+      if (Math.abs(spot[1] - name.y) > 20) {
+        ctx.strokeStyle = COLOUR.soft;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(name.x, name.y + Math.sign(spot[1] - name.y) * 8);
+        ctx.lineTo(Math.max(spot[0], Math.min(spot[0] + w, name.x)), spot[1] - Math.sign(spot[1] - name.y) * 7);
+        ctx.stroke();
+      }
+      // A dark edge round the letters: the roads run under them.
+      ctx.textAlign = 'left';
+      ctx.strokeStyle = COLOUR.solid;
+      ctx.lineWidth = 4;
+      ctx.strokeText(name.text, spot[0], spot[1] + 4);
+      this.say(name.text, spot[0], spot[1] + 4, SIZE.label, 700, name.colour);
+    }
   }
 
   /**
@@ -1885,16 +1959,9 @@ export class Hud {
 
     const keys = controlRows();
 
-    const panel = (x: number, y: number, w: number, h: number, title: string) => {
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x, y, w, h);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      ctx.font = '600 11px system-ui, sans-serif';
-      ctx.fillText(title, x + 12, y + 18);
+    const page = (x: number, y: number, w: number, h: number, title: string) => {
+      panel(ctx, x, y, w, h, COLOUR.accent, COLOUR.solid);
+      this.say(title, x + PAD, y + 19, SIZE.label, 800, COLOUR.accent);
     };
 
     // Down the left, where the bay is: the water is the one part of the map
@@ -1902,7 +1969,7 @@ export class Hud {
     const lx = MAP_EDGE;
     const ly = 44;
     const lw = MAP_LEGEND_W;
-    panel(lx, ly, lw, 30 + rows.length * 19, 'WHAT THINGS ARE');
+    page(lx, ly, lw, 30 + rows.length * 19, 'WHAT THINGS ARE');
 
     rows.forEach(([label, colour, shape], i) => {
       const y = ly + 34 + i * 19;
@@ -1950,8 +2017,8 @@ export class Hud {
         ctx.lineTo(x, y + 5);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-      ctx.font = '500 12px system-ui, sans-serif';
+      ctx.fillStyle = COLOUR.text;
+      ctx.font = type(SIZE.label, 500);
       ctx.fillText(label.replace('ENTER', controlName('confirm')), lx + 34, y + 4);
     });
 
@@ -1960,36 +2027,36 @@ export class Hud {
     const ky = 44;
     // Tall enough to hold the note under the keys: a line of text hanging off
     // the bottom of a panel reads as an overflow rather than as a footnote.
-    panel(kx, ky, kw, 30 + keys.length * 19 + 70, 'CONTROLS');
+    page(kx, ky, kw, 30 + keys.length * 19 + 70, 'CONTROLS');
     keys.forEach(([key, what], i) => {
       const y = ky + 34 + i * 19;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffd166';
-      ctx.font = '600 11px ui-monospace, "SF Mono", Menlo, monospace';
-      ctx.fillText(key, kx + 12, y + 4);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-      ctx.font = '500 12px system-ui, sans-serif';
-      ctx.fillText(what, kx + 104, y + 4);
+      ctx.fillStyle = COLOUR.warn;
+      ctx.font = type(SIZE.label, 800);
+      ctx.fillText(key, kx + PAD, y + 4);
+      ctx.fillStyle = COLOUR.text;
+      ctx.font = type(SIZE.label, 500);
+      ctx.fillText(what, kx + 118, y + 4);
     });
 
     // The one mechanic nobody finds by playing, said where it is relevant: it
     // is the smartest thing in the pursuit and it is invisible.
     ctx.textAlign = 'left';
-    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.font = type(SIZE.label, 500);
     const foot = ky + 30 + keys.length * 19;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(kx + 12, foot + 4);
+    ctx.moveTo(kx + PAD, foot + 4);
     ctx.lineTo(kx + kw - 12, foot + 4);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(90, 220, 130, 0.9)';
-    ctx.fillText('Driving through a repair shop while', kx + 12, foot + 24);
-    ctx.fillText('they are searching ends the search.', kx + 12, foot + 40);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.fillStyle = COLOUR.good;
+    ctx.fillText('Driving through a repair shop while', kx + PAD, foot + 24);
+    ctx.fillText('they are searching ends the search.', kx + PAD, foot + 40);
+    ctx.fillStyle = COLOUR.soft;
     ctx.fillText(
       `${world.city.repairs.length} workshops, marked in green.`,
-      kx + 12,
+      kx + PAD,
       foot + 60,
     );
 
@@ -2003,34 +2070,34 @@ export class Hud {
     // player already opens.
     const rival = world.currentRival;
     const ry = ky + 30 + keys.length * 19 + 82;
-    panel(kx, ry, kw, 110, 'THE LADDER');
+    page(kx, ry, kw, 110, 'THE LADDER');
     ctx.textAlign = 'left';
-    ctx.font = '700 15px system-ui, sans-serif';
-    ctx.fillStyle = '#ffffff';
+    ctx.font = type(SIZE.body, 800);
+    ctx.fillStyle = COLOUR.text;
     ctx.fillText(
       rival ? `NEXT  ·  #${rival.rank} ${rival.name.toUpperCase()}` : 'RIVALS CLEARED',
-      kx + 12,
+      kx + PAD,
       ry + 40,
     );
-    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.font = type(SIZE.label, 500);
     if (rival && !world.challengeReady) {
       // Rep rather than wins is the whole shape of #91, and a player who does
       // not know that reads a locked rival as a broken button.
-      ctx.fillStyle = '#ffd166';
+      ctx.fillStyle = COLOUR.warn;
       ctx.fillText(
         `${world.repToNext.toLocaleString('en-US')} more Rep before they answer.`,
-        kx + 12,
+        kx + PAD,
         ry + 60,
       );
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.fillText('Rep comes from everything: races,', kx + 12, ry + 78);
-      ctx.fillText('billboards, cameras, outrunning police.', kx + 12, ry + 94);
+      ctx.fillStyle = COLOUR.soft;
+      ctx.fillText('Rep comes from everything: races,', kx + PAD, ry + 78);
+      ctx.fillText('billboards, cameras, outrunning police.', kx + PAD, ry + 94);
     } else if (rival) {
-      ctx.fillStyle = 'rgba(90, 220, 130, 0.9)';
-      ctx.fillText('Ready. Their start is the amber', kx + 12, ry + 60);
-      ctx.fillText('target on the map: race, then wreck.', kx + 12, ry + 78);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.fillText(`${world.beaten} of ${RIVALS.length} beaten.`, kx + 12, ry + 94);
+      ctx.fillStyle = COLOUR.good;
+      ctx.fillText('Ready. Their start is the amber', kx + PAD, ry + 60);
+      ctx.fillText('target on the map: race, then wreck.', kx + PAD, ry + 78);
+      ctx.fillStyle = COLOUR.soft;
+      ctx.fillText(`${world.beaten} of ${RIVALS.length} beaten.`, kx + PAD, ry + 94);
     }
   }
 
@@ -2042,25 +2109,18 @@ export class Hud {
     const area = world.police.search;
     const inside =
       area !== null && Math.hypot(world.x - area.x, world.z - area.z) < area.radius;
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = inside ? '#ffd166' : '#7fe3ff';
-    ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(inside ? 'SEARCH AREA - GET OUT' : 'COOLING DOWN', WIDTH / 2, 46);
-
-    if (inside) return; // no bar while the clock is not running
+    const colour = inside ? COLOUR.warn : COLOUR.accent;
+    const w = 290;
+    // No bar while the clock is not running.
+    const h = inside ? 36 : 48;
+    const x = this.centre - w / 2;
+    const y = this.fromTop(h);
+    panel(ctx, x, y, w, h, colour);
+    this.say(inside ? 'SEARCH AREA - GET OUT' : 'COOLING DOWN', this.centre, y + 26, 19, 800, colour, 'center');
+    if (inside) return;
 
     const full = SEARCH_TIME + SEARCH_TIME_PER_LEVEL * (world.police.level - 1);
-    const width = 220;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fillRect(WIDTH / 2 - width / 2, 56, width, 6);
-    ctx.fillStyle = '#7fe3ff';
-    ctx.fillRect(
-      WIDTH / 2 - width / 2,
-      56,
-      width * Math.max(0, 1 - world.police.searchLeft / full),
-      6,
-    );
+    meter(ctx, x + PAD, y + 35, w - PAD * 2, 6, 1 - world.police.searchLeft / full, colour);
   }
 
   /**
@@ -2074,27 +2134,10 @@ export class Hud {
    */
   private stuck(world: CityWorld): void {
     if (!world.canRecover) return;
-    const { ctx } = this;
-
-    // On a plate, because what is behind it is the car: a stuck car is always
-    // in the middle of the screen, and amber text over an orange bonnet is a
-    // prompt nobody reads.
-    const width = 380;
-    const x = WIDTH / 2 - width / 2;
-    const y = HEIGHT / 2 + 72;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
-    ctx.fillRect(x, y, width, 68);
-    ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, width, 68);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd166';
-    ctx.font = '700 24px system-ui, sans-serif';
-    ctx.fillText('STUCK', WIDTH / 2, y + 30);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(`${controlName('confirm')}  -  back onto the road, heat and all`, WIDTH / 2, y + 54);
+    this.notice('middle', COLOUR.warn, [
+      { text: 'STUCK', size: 26, weight: 800, colour: COLOUR.warn },
+      { text: `${controlName('confirm')}  -  back onto the road, heat and all`, size: SIZE.body, colour: COLOUR.text },
+    ]);
   }
 
   /**
@@ -2106,18 +2149,17 @@ export class Hud {
    * least urgent thing on screen by definition: it yields to everything.
    */
   private hint(world: CityWorld): void {
-    if (this.seenMap || using.device === 'touch' || world.lessons.current) return;
+    if (this.seenMap || this.wheel || using.device === 'touch' || world.lessons.current) return;
     if (world.busted || world.police.state !== 'clear') return;
     if (world.race.state !== 'idle' || world.ambush.state !== 'idle') return;
-    if (world.claim.state !== 'idle') return;
-    const { ctx } = this;
-    // Top centre. The bottom strip is speed, nitrous, damage and the line
-    // pointing at the nearest workshop, and the hint was drawn straight
-    // through the last of those.
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText(`${controlName('map')}  -  map, legend and controls      ${controlName('pause')}  -  pause`, WIDTH / 2, 30);
+    if (world.claim.state !== 'idle' || world.cardLeft > 0) return;
+    this.notice('top', COLOUR.accent, [
+      {
+        text: `${controlName('map')}  -  map, legend and controls      ${controlName('pause')}  -  pause`,
+        size: 13,
+        colour: COLOUR.text,
+      },
+    ]);
   }
 
   /**
@@ -2126,87 +2168,58 @@ export class Hud {
    */
   private lesson(world: CityWorld): void {
     const text = world.lessons.text();
-    if (!text) return;
-    const { ctx } = this;
-    ctx.font = '600 17px system-ui, sans-serif';
-    // Wrapped, because the minimap is what is beside it.
-    const lines = [''];
-    for (const word of text.split(' ')) {
-      const longer = `${lines[lines.length - 1]} ${word}`.trim();
-      if (ctx.measureText(longer).width > 500) lines.push(word);
-      else lines[lines.length - 1] = longer;
-    }
-    const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 44;
-    const x = WIDTH / 2 - width / 2;
-    const height = 32 + lines.length * 22;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
-    ctx.fillRect(x, 84, width, height);
-    ctx.fillStyle = '#7fe3ff';
-    ctx.fillRect(x, 84, 4, height);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, 108 + i * 22));
-    if (using.device === 'touch') return;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillText(`${controlName('skip')}  -  no more tips`, WIDTH / 2, 84 + height - 11);
+    if (!text || this.wheel) return;
+    const lines = this.wrap(text, 17, 460);
+    // Clear of the Rep and the pause button beside it.
+    this.top = Math.max(this.top, 100);
+    const words: Line[] = lines.map((line) => ({ text: line, size: 17, colour: COLOUR.text }));
+    if (using.device !== 'touch') words.push({ text: `${controlName('skip')}  -  no more tips`, size: SIZE.label });
+    this.notice('top', COLOUR.accent, words);
   }
 
   private banners(world: CityWorld): void {
     const { ctx } = this;
-    ctx.textAlign = 'center';
 
     // In the water. Said plainly, because the car has stopped answering and
     // the one thing a player must not conclude is that the game has hung.
     if (world.dunked > 0) {
-      ctx.fillStyle = 'rgba(10, 30, 48, 0.5)';
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = '#7fe3ff';
-      ctx.font = '800 54px system-ui, sans-serif';
-      ctx.fillText('IN THE DRINK', WIDTH / 2, HEIGHT / 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-      ctx.font = '600 16px system-ui, sans-serif';
-      ctx.fillText('fishing you out', WIDTH / 2, HEIGHT / 2 + 34);
+      this.notice('middle', COLOUR.accent, [
+        { text: 'IN THE DRINK', size: SIZE.big, weight: 800, colour: COLOUR.accent },
+        { text: 'fishing you out', size: 18, colour: COLOUR.text },
+      ]);
       return;
     }
 
     if (world.busted) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = '#ff5a45';
-      ctx.font = '800 78px system-ui, sans-serif';
-      ctx.fillText('BUSTED', WIDTH / 2, HEIGHT / 2);
+      const lines: Line[] = [{ text: 'BUSTED', size: 72, weight: 800, colour: COLOUR.bad }];
       // What it cost (#178). A bust that quietly takes the pursuit's Rep back
       // is a bust that reads as a bug in the counter, and the number is the
       // whole argument for having got away instead.
       if (world.bustCost > 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-        ctx.font = '700 22px system-ui, sans-serif';
-        ctx.fillText(
-          `-${world.bustCost.toLocaleString('en-US')} REP  ·  everything that pursuit paid`,
-          WIDTH / 2,
-          HEIGHT / 2 + 44,
-        );
+        lines.push({
+          text: `-${world.bustCost.toLocaleString('en-US')} REP  ·  everything that pursuit paid`,
+          size: 20,
+          weight: 700,
+          colour: COLOUR.text,
+        });
       }
+      this.notice('middle', COLOUR.bad, lines);
       return;
     }
 
+    // The way out of a jam matters more than either of these.
+    if (world.canRecover) return;
     if (world.takedownFlash > 0) {
       ctx.globalAlpha = Math.min(1, world.takedownFlash);
-      ctx.fillStyle = '#ffd166';
-      ctx.font = '800 56px system-ui, sans-serif';
-      ctx.fillText('TAKEDOWN', WIDTH / 2, HEIGHT / 2 - 60);
-      ctx.globalAlpha = 1;
+      this.notice('middle', COLOUR.warn, [{ text: 'TAKEDOWN', size: 40, weight: 800, colour: COLOUR.warn }]);
     }
-
     if (world.repairFlash > 0) {
       ctx.globalAlpha = Math.min(1, world.repairFlash);
-      ctx.fillStyle = '#5adc82';
-      ctx.font = '800 46px system-ui, sans-serif';
-      ctx.fillText('REPAIRED', WIDTH / 2, HEIGHT / 2 - 110);
-      ctx.globalAlpha = 1;
+      this.notice('middle', COLOUR.good, [{ text: 'REPAIRED', size: 40, weight: 800, colour: COLOUR.good }]);
     }
-
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -2219,10 +2232,10 @@ export class Hud {
    */
   private pursuitCard(world: CityWorld): void {
     const card = world.lastPursuit;
-    if (!card || world.cardLeft <= 0 || world.busted) return;
+    if (!card || world.cardLeft <= 0 || world.busted || this.wheel) return;
     const { ctx } = this;
     const escaped = card.outcome === 'escaped';
-    const colour = escaped ? '#7fe3ff' : SIGHT_COLOUR.seen;
+    const colour = escaped ? COLOUR.accent : COLOUR.bad;
     const minutes = Math.floor(card.seconds / 60);
     const seconds = (card.seconds % 60).toFixed(1).padStart(4, '0');
     const rep = `${card.rep >= 0 ? '+' : '-'}${Math.abs(card.rep).toLocaleString('en-US')}`;
@@ -2234,27 +2247,20 @@ export class Hud {
       ['ROADBLOCKS', `${card.roadblocks}`],
     ];
 
-    const cell = 92;
+    const cell = 96;
     const width = cell * cells.length + 24;
-    const x = WIDTH / 2 - width / 2;
-    const y = 126;
+    const x = this.centre - width / 2;
+    // Wide enough to reach the pause button, where there is one.
+    if (this.touch?.active) this.top = Math.max(this.top, 94);
+    const y = this.fromTop(88);
     ctx.globalAlpha = Math.min(1, world.cardLeft * 2);
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.8)';
-    ctx.fillRect(x, y, width, 84);
-    ctx.fillStyle = colour;
-    ctx.fillRect(x, y, width, 3);
-    ctx.textAlign = 'center';
-    ctx.font = '700 12px system-ui, sans-serif';
+    panel(ctx, x, y, width, 88, colour);
     // The banner above already says how it ended on an escape; the card says how it went.
-    ctx.fillText(escaped ? 'THE PURSUIT' : 'BUSTED  ·  WHAT IT COST', WIDTH / 2, y + 22);
+    this.say(escaped ? 'THE PURSUIT' : 'BUSTED  ·  WHAT IT COST', this.centre, y + 22, SIZE.label, 800, colour, 'center');
     cells.forEach(([label, value], i) => {
       const cx = x + 12 + cell * i + cell / 2;
-      ctx.fillStyle = i === 0 ? colour : '#ffffff';
-      ctx.font = '800 22px system-ui, sans-serif';
-      ctx.fillText(value, cx, y + 52);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.font = '600 10px system-ui, sans-serif';
-      ctx.fillText(label, cx, y + 70);
+      this.say(value, cx, y + 53, SIZE.title, 800, i === 0 ? colour : COLOUR.text, 'center');
+      this.say(label, cx, y + 73, SIZE.label, 600, COLOUR.soft, 'center');
     });
     ctx.globalAlpha = 1;
   }
@@ -2271,18 +2277,6 @@ export class Hud {
     ctx.arc(x, y, 2.5, 0, Math.PI * 2);
     ctx.fillStyle = colour;
     ctx.fill();
-  }
-
-  /** How hard, and what each place pays (#357), before you commit to it. */
-  private eventCard(world: CityWorld): void {
-    const { ctx } = this;
-    const card = world.eventCard;
-    if (!card) return;
-    const places = card.purse.map((rep, i) => `${['1ST', '2ND', '3RD'][i]} ${rep.toLocaleString('en-US')}`);
-    ctx.fillStyle =
-      card.difficulty === 'EASY' ? '#5adc82' : card.difficulty === 'MEDIUM' ? '#ffd166' : '#ff5a45';
-    ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(`${card.difficulty}   ·   ${places.join('   ')}  REP`, WIDTH / 2, HEIGHT - 104);
   }
 
   /**
@@ -2302,20 +2296,12 @@ export class Hud {
       banner.kind === 'rival'
         ? RIVAL_COLOUR
         : banner.kind === 'cooldown'
-          ? SIGHT_COLOUR.searching
+          ? COLOUR.warn
           : banner.kind === 'heatDown' || banner.kind === 'escaped'
-            ? '#7fe3ff'
-            : SIGHT_COLOUR.seen;
+            ? COLOUR.accent
+            : COLOUR.bad;
     ctx.globalAlpha = Math.min(1, banner.left * 4);
-    ctx.font = '800 26px system-ui, sans-serif';
-    const width = ctx.measureText(banner.text).width + 44;
-    const y = 76;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
-    ctx.fillRect(WIDTH / 2 - width / 2, y, width, 40);
-    ctx.fillStyle = colour;
-    ctx.fillRect(WIDTH / 2 - width / 2, y, width, 3);
-    ctx.textAlign = 'center';
-    ctx.fillText(banner.text, WIDTH / 2, y + 30);
+    this.notice('top', colour, [{ text: banner.text, size: 24, weight: 800, colour }]);
     ctx.globalAlpha = 1;
   }
 }

@@ -105,6 +105,18 @@ get this wrong: spreading cars over the whole map instead of keeping them
 around the player, and comparing distance along a road instead of in world
 space.
 
+**The weather is the sim's, and off unless asked for** (issue #585).
+`weather.ts` runs long dry spells and short showers off a seed of its own, and
+hands out three amounts: cloud comes first, then rain, and `wet` outlasts both
+by minutes. The tyres lose a tenth of their grip on a soaked road (none in a
+tunnel) and the renderer reads the same number, so the road looks as wet as it
+drives. `CityWorldOptions.weather` is false by default, which keeps every
+playtest and `citylap` dry; `world.weather.force(n)` holds it for a tool. On
+the drawing side `scene/wetroad.ts` patches the road materials and changes
+nothing at zero, `scene/wetlights.ts` lays each lamp's reflection on the road
+as one quad, `scene/rain.ts` is drops and spray, and `overcast` in
+`daylight.ts` is the sky.
+
 **The city keeps a clock, and the traffic reads it** (issue #180).
 `CityWorld.hour` drives `TRAFFIC_BY_HOUR`, and the renderer reads the exact
 same number - `scene/daylight.ts` is a pure function of the hour returning a
@@ -192,6 +204,16 @@ again, against a tunnel (#257): `CityPolice.blocked` holds that nothing on
 the street sees a car on the freeway under the ground, and nothing in a tunnel
 sees out - `underground()` in `citypolice.ts` has why it asks about the
 freeway only.
+
+**The HUD and the menus are one design** (issue #586). `scene/hudstyle.ts` holds
+the colours, the type sizes, the angled panel and the spacing, and the top of
+`style.css` mirrors them as custom properties for the menus;
+`hudstyle.test.ts` fails when the two differ. Everything read over the city is
+on a panel, because the sky behind it is white at noon. Down the middle there
+are three stacks (`fromTop`, `fromMiddle`, `fromFoot`): a message asks for the
+next free place and never names a height, since fixed heights printed
+ROADBLOCK AHEAD through HEAT LEVEL 4. A state shown in a colour also has a word
+or a number.
 
 **Every map goes through `scene/mapping.ts`** (a playtest, after #182). One
 conversion (`toMap`) for the minimap, the full map and `npm run city`, because
