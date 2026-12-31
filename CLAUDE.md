@@ -131,8 +131,8 @@ paragraph there and a line here, in the same PR.
 **Pursuit:**
 
 - A pursuit has to be started by something seen (#177) - `CityPolice.witness`
-- A pursuit has to be able to end (#178): busts gate on slowness, searches end
-  on the clock, and `RepLedger.forfeit` never goes past the start - `npm run
+- A pursuit has to be able to end (#178): busts gate on slowness, a stopped car
+  is reached by road (`city/roadfield.ts`), searches end on the clock, and `RepLedger.forfeit` never goes past the start - `npm run
   endings`
 - A pursuit can step off the road, only just (#220) - `cutsCorner`, using the
   sim's own `onRoad`

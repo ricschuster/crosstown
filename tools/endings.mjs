@@ -79,8 +79,11 @@ const NONE = { left: false, right: false, up: false, down: false, confirm: false
 function pursuit(route, level, seed, stopAfter = Infinity) {
   const world = freshWorld({ drift: false });
   const driver = routeDriver(route, K, { seed });
-  const start = driver.at(0);
-  const facing = driver.at(400);
+  // Somewhere else round the lap each time. The driver has no mistakes to seed,
+  // so starting on the line every time made run 25 the same pursuit as run 1.
+  const from = driver.length * ((seed * 0.618034) % 1);
+  const start = driver.at(from);
+  const facing = driver.at((from + 400) % driver.length);
   world.x = start.x;
   world.z = start.z;
   world.y = 0;
@@ -91,7 +94,7 @@ function pursuit(route, level, seed, stopAfter = Infinity) {
   world.damage = DAMAGE;
   world.police.rammed(world);
 
-  let along = 0;
+  let along = from;
   let covered = 0;
   let lastCovered = 0;
   let still = 0;
