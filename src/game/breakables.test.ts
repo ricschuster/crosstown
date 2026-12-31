@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { kestrelBay } from './city/index';
 import { CityWorld } from './cityworld';
 import { distanceToRoad } from './city/grid';
-import { shortcuts } from './city/breakables';
+import { breakablesFor, shortcuts } from './city/breakables';
+import { Rng } from './city/rng';
 import type { Cop } from './citypolice';
 import {
   STEP,
@@ -18,7 +19,7 @@ import {
 const city = kestrelBay();
 const NONE = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
 const M = UNITS_PER_METRE;
-/** The ones `breakablesFor` picked, which its placement rules are about. */
+/** The ones that came from `breakablesFor` and are data now (#469), rather than from the prop editor. */
 const generated = city.breakables.filter((b) => !b.placed);
 
 describe('what there is to break', () => {
@@ -30,8 +31,10 @@ describe('what there is to break', () => {
   // A gate guards a shortcut (#361): it stands at the mouth of a way across
   // open ground between two roads that the network goes at least
   // GATE_DETOUR times as far round to join.
-  it('puts every gate at the mouth of a shortcut', () => {
-    const gates = generated.filter((b) => b.kind === 'gate');
+  // Asked of the roll rather than of the gates in the city: those stay put
+  // (#469), and a new road shifts where along a kerb a shortcut is measured.
+  it('puts every gate it rolls at the mouth of a shortcut', () => {
+    const gates = breakablesFor(new Rng(1), city).filter((b) => b.kind === 'gate');
     expect(gates.length).toBeGreaterThan(10);
     expect(gates.length).toBeLessThanOrEqual(GATE_COUNT);
     const links = shortcuts(city);

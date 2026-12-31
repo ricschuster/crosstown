@@ -175,7 +175,8 @@ paragraph there and a line here, in the same PR.
   `docs/research/car-roster.md`
 - Parts are progress; a profile is content (#68) - `mods.ts`, `garage.ts`
 - Collectibles are city data; the collection is not (#93) -
-  `city/collectibles.ts`, `collectibles.ts`
+  `collectibles.ts`; their places are frozen in `city/foundplaces.ts`, and an id
+  never moves (#469): change them with `npm run collectibles`
 - A save is a format, not a place (#101) - `storage.ts`, `progress.ts`
 
 **Interface:**

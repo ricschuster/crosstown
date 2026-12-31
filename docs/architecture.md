@@ -225,12 +225,21 @@ of their own (`CityWorld.rivalRoute`) that only exists once `challengeReady`.
 Only a rival race calls the police at the lights and ends in the claim.
 
 **Collectibles are city data, and the collection is not** (issue #93).
-`city/collectibles.ts` places billboards and speed cameras against the finished
-street graph with a minimum spacing, so a seed always produces the same ninety
-boards in the same places; `collectibles.ts` owns the half that belongs to a
+Where the billboards and speed cameras stand is written down in
+`city/foundplaces.ts`; `collectibles.ts` owns the half that belongs to a
 player - which are gone, and what you have been clocked at - because that is
-the half that gets saved. Ids are stable within a seed, which is what makes a
-save file mean anything.
+the half that gets saved.
+
+They were rolled with the city until #469, off the shared stream and the road
+list, so a new road anywhere moved every one of them and a save's finds went to
+boards its player had never seen. Now an id never changes its place and is
+never used again: the list is only added to, by `npm run collectibles`, and
+something in the way is retired and replaced rather than moved.
+`foundplaces.test.ts` pins every place a save can know. The gates and stacks are
+frozen in the same file, though no save remembers them. The generator still
+runs the old roll and discards it, because the parked cars draw from the same
+stream after it. Those are still rolled, so a new road can move a parked car;
+a save knows them by car, not by place, so nothing found is lost.
 
 **A car is a set of multipliers, not a set of numbers** (issue #67). Every
 figure in `cars.ts` is written against the reference car, which is what keeps

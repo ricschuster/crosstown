@@ -270,7 +270,7 @@ export interface StreetProp {
 export type CollectibleKind = 'billboard' | 'camera';
 
 export interface Collectible {
-  /** Stable within one seed: it is what a save file records. */
+  /** What a save file records, so written down in `foundplaces.ts` and never reused (#469). */
   id: number;
   kind: CollectibleKind;
   at: Vec2;
