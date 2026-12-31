@@ -157,6 +157,13 @@ export interface Racer {
   z: number;
 }
 
+/** Which way the route runs, `along` it. */
+export function routeHeading(route: CityRoute, along: number): number {
+  const at = routeAt(route, along);
+  const ahead = routeAt(route, along + 200);
+  return Math.atan2(ahead.x - at.x, ahead.z - at.z);
+}
+
 export class CityRace {
   state: CityRaceState = 'idle';
   route: CityRoute | null = null;
@@ -321,6 +328,18 @@ export class CityRace {
         accel: CARS.find((car) => car.id === grid[i].carId)?.accel ?? 1,
       });
     }
+    // On the grid from the first frame of it: they used to be a heap on the
+    // line, all six in one spot and in the player's car, until the lights went.
+    for (const car of this.field) this.stand(route, car);
+  }
+
+  /** Put a car where its distance, lane and row say it is, facing along the route. */
+  private stand(route: CityRoute, car: RaceRival): void {
+    const at = routeAt(route, car.dist);
+    const way = routeHeading(route, car.dist);
+    car.heading = way;
+    car.x = at.x - Math.cos(way) * car.lane - Math.sin(way) * car.back;
+    car.z = at.z + Math.sin(way) * car.lane - Math.cos(way) * car.back;
   }
 
   /** Give up on it: a bust, or a new event started somewhere else. */

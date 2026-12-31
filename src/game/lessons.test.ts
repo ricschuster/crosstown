@@ -13,6 +13,7 @@ const idle: LessonSnapshot = {
   steering: false,
   boosting: false,
   guided: false,
+  lineBehind: false,
   atStart: false,
   racing: false,
   busy: false,
@@ -45,6 +46,8 @@ describe('the first minutes', () => {
     lessons.map(false);
     run(lessons, {}, 2);
     expect(lessons.text()).toContain('RACES');
+    run(lessons, { guided: true, lineBehind: true }, 0.2);
+    expect(lessons.text()).toContain('Turn round');
     run(lessons, { guided: true }, 0.2);
     expect(lessons.text()).toContain('Follow the line');
     run(lessons, { guided: true, atStart: true }, 0.2);
@@ -60,6 +63,16 @@ describe('the first minutes', () => {
     run(lessons, { busy: true }, 1);
     expect(lessons.current).toBeNull();
     run(lessons, {}, LESSON_PATIENCE + 1);
+    expect(lessons.done.has('drive')).toBe(true);
+  });
+
+  it('does not run out behind a menu, where nobody can read it', () => {
+    const lessons = started();
+    lessons.covered = true;
+    run(lessons, {}, LESSON_PATIENCE * 2);
+    expect(lessons.current).toBe('drive');
+    lessons.covered = false;
+    run(lessons, {}, LESSON_PATIENCE);
     expect(lessons.done.has('drive')).toBe(true);
   });
 

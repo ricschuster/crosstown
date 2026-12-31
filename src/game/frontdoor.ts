@@ -192,7 +192,9 @@ export class FrontDoor {
       if (pad.pause) this.pause();
       return;
     }
-    if (pad.pause && (this.phase === 'paused' || this.menu.screen === 'title')) {
+    // START picks what is lit on the way in, so a new game still asks how hard.
+    if (pad.pause && (this.menu.screen === 'title' || this.menu.screen === 'newgame')) this.act('select');
+    else if (pad.pause && this.phase === 'paused') {
       this.note = '';
       this.play();
       this.draw();

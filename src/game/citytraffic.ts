@@ -86,6 +86,13 @@ export class CityTraffic {
     private readonly rng: Rng,
   ) {}
 
+  /** Nobody within `radius` of a place: a start line being lined up on. */
+  clear(at: { x: number; z: number }, radius: number): void {
+    for (const car of [...this.cars]) {
+      if (Math.hypot(car.x - at.x, car.z - at.z) < radius) this.remove(car);
+    }
+  }
+
   /** Take a car out of the traffic: wrecked, and no longer going anywhere (#94). */
   remove(car: TrafficCar): void {
     const i = this.cars.indexOf(car);

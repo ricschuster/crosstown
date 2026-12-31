@@ -57,7 +57,7 @@ describe('the Quick Menu', () => {
       'RACES',
       'CUSTOMIZE CAR',
       'CHANGE CAR',
-      'MOST WANTED',
+      'RIVALS',
       'PLACES',
     ]);
   });
@@ -157,6 +157,8 @@ describe('the Quick Menu', () => {
     expect(w.marker).not.toBeNull();
     expect(w.x).toBe(was.x);
     expect(w.z).toBe(was.z);
+    // And gets out of the way of the line it just drew.
+    expect(wheel.open).toBe(false);
   });
 
   it('turns a part on with right, and shows it ticked', () => {
@@ -209,9 +211,9 @@ describe('the Quick Menu', () => {
     });
   });
 
-  // MOST WANTED (#419): the next rival's line once they will race you, and
+  // RIVALS (#419): the next rival's line once they will race you, and
   // what stands in the way until then.
-  describe('the most wanted branch', () => {
+  describe('the rivals branch', () => {
     it('says what Rep the next rival wants, and cannot be selected', () => {
       const w = world();
       const wheel = into(w, 'rival');

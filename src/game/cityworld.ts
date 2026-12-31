@@ -91,6 +91,7 @@ import {
   REP_SAVE_INTERVAL,
   REFERENCE_TOP_SPEED,
   ROUTE_START_RANGE,
+  START_CLEAR,
   FIND_RANGE,
   RIVAL_START_ALONG,
   RIVAL_CIRCUITS,
@@ -133,6 +134,7 @@ import {
   STUCK_ROOM,
   STUCK_TRAPPED_TIME,
   MARKER_STRAY,
+  MARKER_ARRIVED_SPEED,
   MARKER_REDRAW,
   DAY_START,
   DAY_MINUTES,
@@ -144,8 +146,9 @@ import { RepLedger, racePurse } from './rep';
 import { Weather } from './weather';
 import { Collectibles } from './collectibles';
 import { Garage } from './garage';
+import { guideBehind } from './guide';
 import { CARS, STARTER_CAR, colourName, type CarProfile } from './cars';
-import { CityRace, ordinaryPace, type RaceRival } from './cityrace';
+import { CityRace, ordinaryPace, routeHeading, type RaceRival } from './cityrace';
 import { eventsFor, type CarEvent } from './carevents';
 import { easeFor, termsFor, type Difficulty, type Losses } from './difficulty';
 import { CityAmbush } from './cityambush';
@@ -982,16 +985,22 @@ export class CityWorld {
    */
   private aim(dt: number): void {
     if (!this.marker) return;
+    // Arrived: the marker has done its job and an arrow pointing at your own
+    // bonnet is noise. Not before the start line will take you, and asked every
+    // step, because a car at speed is through it between two redraws. It used
+    // to let go 220 m out, with the line gone and the race still to find. An
+    // event is only reached by slowing for it: overshoot, and the line stays
+    // to bring you back.
+    const here = Math.hypot(this.marker.x - this.x, this.marker.z - this.z) < ROUTE_START_RANGE;
+    const passing = Math.abs(this.speed) > MARKER_ARRIVED_SPEED && (this.eventCard !== null || this.atAmbush !== null);
+    if (here && !passing) {
+      this.aimAt(null);
+      return;
+    }
     this.sinceAim += dt;
     if (this.sinceAim < MARKER_REDRAW) return;
     this.sinceAim = 0;
 
-    // Arrived: the marker has done its job and an arrow pointing at your own
-    // bonnet is noise.
-    if (Math.hypot(this.marker.x - this.x, this.marker.z - this.z) < MARKER_STRAY) {
-      this.aimAt(null);
-      return;
-    }
     if (offRoute(this.markerPath, this) > MARKER_STRAY) {
       this.markerPath = routeTo(this.city, this, this.marker);
     }
@@ -1184,6 +1193,7 @@ export class CityWorld {
       steering: input.left || input.right,
       boosting: this.boosting,
       guided: this.marker !== null,
+      lineBehind: guideBehind(this),
       atStart: this.atStartLine !== null || this.atRivalStart !== null,
       racing: this.race.state !== 'idle' || this.ambush.state !== 'idle' || this.claim.state !== 'idle',
       busy: this.busted || this.dunked > 0 || this.police.state !== 'clear' || this.canRecover,
@@ -1585,7 +1595,12 @@ export class CityWorld {
     this.speed = 0;
     this.x = route.start.x;
     this.z = route.start.z;
+    // Facing the way it goes, whichever way you drove up: arriving from the
+    // far side used to start you with your back to the first corner.
+    this.heading = routeHeading(route, 0);
+    for (const car of this.race.field) car.y = surfaceAt(this.city, this.grid, car.x, car.z, this.y).y;
     this.police.reset();
+    this.traffic.clear(route.start, START_CLEAR);
     this.escapedFlash = 0;
     // Whatever the last go cost, this one starts in a car that drives as it
     // should: down to the marks that are only cosmetic (#95). Otherwise a race

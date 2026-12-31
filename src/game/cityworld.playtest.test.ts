@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { CityWorld, SPAWN_DISTRICT } from './cityworld';
 import {
   STEP,
+  START_CLEAR,
   CAR_RADIUS,
   SEA_SHEET,
   COP_LEASH,
@@ -5048,4 +5049,44 @@ describe('drifting', () => {
     expect(world.drifting).toBe(false);
     expect(world.slip).toBeCloseTo(0);
   });
+});
+
+// A first race used to open on the inside of a stranger's car.
+it('clears the street round a start line until the lights go', () => {
+  const world = new CityWorld(undefined, { police: false });
+  const route = world.city.routes[0];
+  const idle: InputState = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
+  world.x = route.start.x;
+  world.z = route.start.z;
+  for (let t = 0; t < 20; t += STEP) world.step(STEP, idle);
+  const near = () => world.traffic.cars.filter((c) => Math.hypot(c.x - world.x, c.z - world.z) < START_CLEAR / 2).length;
+  expect(world.traffic.cars.length).toBeGreaterThan(0);
+  world.step(STEP, { ...idle, confirm: true });
+  for (let t = 0; t < CITY_COUNTDOWN - 0.1; t += STEP) {
+    expect(world.race.state).toBe('countdown');
+    expect(near()).toBe(0);
+    world.step(STEP, idle);
+  }
+});
+
+// The six of them used to be a heap in the player's car until the lights went.
+it('stands the field on its grid through the countdown, facing the way you are', () => {
+  const world = new CityWorld(undefined, { police: false });
+  const route = world.city.routes.find((r) => r.kind === 'circuit')!;
+  const idle: InputState = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
+  world.x = route.start.x;
+  world.z = route.start.z;
+  // Driven up to from the far side.
+  world.heading = Math.atan2(route.points[1].x - route.start.x, route.points[1].z - route.start.z) + Math.PI;
+  world.step(STEP, { ...idle, confirm: true });
+  world.step(STEP, idle);
+  expect(world.race.state).toBe('countdown');
+  const cars = [...world.race.field, world];
+  expect(cars.length).toBeGreaterThan(5);
+  for (const a of cars) {
+    expect(Math.cos(a.heading - world.heading)).toBeGreaterThan(0.99);
+    for (const b of cars) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(UNITS_PER_METRE * 3);
+  }
+  const ahead = route.points.find((p) => Math.hypot(p.x - world.x, p.z - world.z) > 1000)!;
+  expect((ahead.x - world.x) * Math.sin(world.heading) + (ahead.z - world.z) * Math.cos(world.heading)).toBeGreaterThan(0);
 });

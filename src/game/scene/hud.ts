@@ -99,6 +99,13 @@ const MIDDLE = 214;
 /** Words on a lit bar. */
 const INK = '#07131c';
 
+/**
+ * What an event is called: this car's name for it (M12), which is the one the
+ * Quick Menu lists. The map and the approach said the route's instead, so
+ * RUNWAY RUN led to a marker called MARROW FIELD RUN.
+ */
+const called = (world: CityWorld, route: CityRoute) => (world.eventOn(route)?.name ?? route.name).toUpperCase();
+
 export class Hud {
   /** Held while the collection map is open (#93). Set by whoever reads input. */
   showMap = false;
@@ -142,6 +149,8 @@ export class Hud {
   private dash = 0;
   private dashEnd = 0;
   private spoken = 0;
+  /** How far right the radio's words reach. */
+  private spokenEnd = 0;
   /** The next free place under the minimap. */
   private side = 0;
 
@@ -173,6 +182,7 @@ export class Hud {
     this.top = 16;
     this.middle = MIDDLE;
     this.spoken = HEIGHT;
+    this.spokenEnd = 0;
     this.foot = HEIGHT - 16;
     // The Quick Menu has the left half while it is open.
     this.centre = this.wheel ? 650 : WIDTH / 2;
@@ -202,8 +212,9 @@ export class Hud {
     this.stuck(world);
     this.shredded(world);
     this.clocked(world);
-    this.storyCaption(world);
     this.streetFind(world);
+    // Last, because it hangs from the foot and gives way to a full middle.
+    this.storyCaption(world);
 
     this.quickWheel(world);
     this.buttons();
@@ -283,9 +294,11 @@ export class Hud {
     if (place === 'foot' && this.foot - height < down) return;
     const y =
       place === 'top' ? this.fromTop(height) : place === 'middle' ? this.fromMiddle(height) : this.fromFoot(height);
-    // Beside the instruments, not over them, however long the line is.
-    const beside = place === 'foot' && y + height > this.dash ? this.dashEnd + GAP + width / 2 : 0;
-    const centre = Math.max(this.centre, beside);
+    // Beside the instruments and the radio, not over them, however long the
+    // line is.
+    const beside = place === 'foot' && y + height > this.dash ? this.dashEnd : 0;
+    const talked = y + height > this.spoken && y < this.dash ? this.spokenEnd : 0;
+    const centre = Math.max(this.centre, Math.max(beside, talked) + GAP + width / 2);
     panel(ctx, centre - width / 2, y, width, height, edge);
     let at = y + PAD / 2;
     for (const line of lines) {
@@ -941,6 +954,7 @@ export class Hud {
       ['CAMERAS', `${found.clockedCount}/${found.cameras.length}`],
       ['CARS', `${world.finds.owned.size}/${world.city.finds.length + 1}`],
     ];
+    this.side += 46 + GAP;
     panel(ctx, x, y, w, 46);
     cells.forEach(([label, value], i) => {
       const cx = x + (w / 3) * (i + 0.5);
@@ -1005,7 +1019,7 @@ export class Hud {
       if (this.flyover && race.route) {
         const km = race.route.length / UNITS_PER_METRE / 1000;
         this.notice('foot', COLOUR.accent, [
-          { text: race.route.name.toUpperCase(), size: 38, weight: 800, colour: COLOUR.text },
+          { text: challenger ? race.route.name.toUpperCase() : called(world, race.route), size: 38, weight: 800, colour: COLOUR.text },
           { text: `${race.route.laps} ${race.route.laps === 1 ? 'lap' : 'laps'}  ·  ${km.toFixed(1)} km a lap`, size: SIZE.body },
           { text: `${controlName('confirm')} - skip`, size: SIZE.label },
         ]);
@@ -1153,7 +1167,7 @@ export class Hud {
       if (!near) return;
       this.notice('foot', near.kind === 'speedrun' ? COLOUR.hot : COLOUR.accent, [
         {
-          text: `${near.name.toUpperCase()}  ${Math.round(gap / UNITS_PER_METRE)} m  -  drive onto the marker`,
+          text: `${called(world, near)}  ${Math.round(gap / UNITS_PER_METRE)} m  -  drive onto the marker`,
           size: SIZE.body,
           colour: COLOUR.text,
         },
@@ -1557,7 +1571,9 @@ export class Hud {
       ctx.globalAlpha = Math.max(0, Math.min(1, (RADIO_HOLD - line.age) / 1.2)) * (1 - i * 0.15);
       ctx.font = type(13);
       const colour = VOICES[line.from] ?? VOICES.unit;
-      panel(ctx, x, y, 94 + ctx.measureText(line.text).width + PAD, 24, colour);
+      const wide = 94 + ctx.measureText(line.text).width + PAD;
+      this.spokenEnd = Math.max(this.spokenEnd, x + wide);
+      panel(ctx, x, y, wide, 24, colour);
       this.say(line.from.toUpperCase(), x + PAD, y + 17, SIZE.label, 800, colour);
       this.say(line.text, x + 94, y + 17, 13, 600, COLOUR.text);
     }
@@ -1758,7 +1774,7 @@ export class Hud {
       // On whichever side of the marker the name fits: an event near the right
       // edge had its label run off the map, which is how "Ironworks Loop" read
       // as "IRONW".
-      names.push({ text: route.name.toUpperCase(), x: sx, y: sy, colour: COLOUR.text });
+      names.push({ text: called(world, route), x: sx, y: sy, colour: COLOUR.text });
     }
 
     // The rival who will race you, on their own line (#419). Only once they
@@ -2187,7 +2203,7 @@ export class Hud {
    */
   private lesson(world: CityWorld): void {
     const text = world.lessons.text();
-    if (!text || this.wheel) return;
+    if (!text || this.wheel || world.race.state !== 'idle') return;
     const lines = this.wrap(text, 17, 460);
     // Clear of the Rep and the pause button beside it.
     this.top = Math.max(this.top, 100);
