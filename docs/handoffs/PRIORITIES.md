@@ -14,9 +14,11 @@ start. No session log here; the dated handoffs hold that.
 Carried over from the 2026-10-04 handoff, plus what turned up on 2026-12-30.
 The owner has not re-ordered it since.
 
-1. **Look at the city after the three.js bumps.** 0.186.1 (#633) went in on
-   green CI only, `main` is on 0.187, and #653 is 0.188. Look before merging it (#654, dev tools, is
-   open too). Neither is armed: they predate the auto-merge fix.
+1. **three.js 0.188 (#653) is held for its look.** 0.186.1 (#633) had blanked
+   the city since 2026-10-04 (the AO pass lost its depth texture); fixed, and
+   0.187 matches the old look. 0.188 turns brick from deep red to a paler pink,
+   fades the tyre marks and lifts streets slightly. Retune the brick and road
+   colours for it, show the owner before and after, then merge. Not armed.
 2. **The Kestrel (#620, #584), route D**, in `tools/cars/kestrel.py`:
    - nose and flank: the front wing has a visible edge at the arch and the flank
      is plain. **Needs a reference from the owner; ask first.**

@@ -11,8 +11,8 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
  * depth buffer says a surface is boxed in.
  *
  * It sits *first* in the effect chain, so it works on linear HDR before the
- * bloom and the grade, and reads the scene's own depth texture (the output
- * target's `depthTexture`), which costs nothing extra to render. The depth
+ * bloom and the grade, and reads the scene's own depth texture, which the
+ * renderer keeps only for a pass that asks (`needsDepthTexture`). The depth
  * buffer is logarithmic (`cityview.ts`), so view distance is decoded with the
  * inverse of three's `gl_FragDepth` write rather than the usual projection.
  *
@@ -151,6 +151,13 @@ export class AoPass extends Pass {
   private readonly solve = new THREE.ShaderMaterial(SOLVE);
   private readonly composite = new THREE.ShaderMaterial(COMPOSITE);
   private readonly quad = new FullScreenQuad();
+  /**
+   * Asks the renderer to keep the scene's depth and hand it to
+   * `setDepthTexture`. Since three 0.186 it is thrown away otherwise, and this
+   * pass drew nothing over the whole frame: a HUD and no city.
+   */
+  readonly needsDepthTexture = true;
+  private depth: THREE.DepthTexture | null = null;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {
     super();
@@ -163,6 +170,11 @@ export class AoPass extends Pass {
     this.half.texture.magFilter = THREE.NearestFilter;
   }
 
+  /** Called by the renderer from `setEffects`. */
+  setDepthTexture(depth: THREE.DepthTexture): void {
+    this.depth = depth;
+  }
+
   override setSize(width: number, height: number): void {
     this.half.setSize(Math.max(1, width >> 1), Math.max(1, height >> 1));
   }
@@ -172,7 +184,10 @@ export class AoPass extends Pass {
     writeBuffer: THREE.WebGLRenderTarget,
     readBuffer: THREE.WebGLRenderTarget,
   ): void {
-    const depth = readBuffer.depthTexture;
+    const depth = this.depth;
+    // No depth, no occlusion: leave the frame as it was. Swapping would pass
+    // on a buffer nothing was drawn into.
+    this.needsSwap = depth !== null;
     if (!depth) return;
     const cam = this.camera;
     const logFar = Math.log2(cam.far + 1);
