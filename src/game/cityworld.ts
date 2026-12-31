@@ -98,6 +98,10 @@ import {
   REP_RACE_WIN,
   AMBUSH_RANGE,
   AMBUSH_REP,
+  AMBUSH_OPEN_LEVEL,
+  AMBUSH_REST,
+  FINISH_EASE_SPEED,
+  RACE_RETRY_TIME,
   AMBUSH_CARS,
   AMBUSH_RING,
   BURNOUT_TIME,
@@ -132,6 +136,7 @@ import {
   STUCK_TIME,
   STUCK_PROGRESS,
   STUCK_ROOM,
+  STUCK_MOVING,
   STUCK_TRAPPED_TIME,
   MARKER_STRAY,
   MARKER_ARRIVED_SPEED,
@@ -507,6 +512,15 @@ export class CityWorld {
   readonly finds: Garage;
   /** The circuit being raced, if any (#70). */
   readonly race = new CityRace();
+  /** The race just lost, while it can be run again on one press. See `canRetry`. */
+  private retry: { route: CityRoute; ladder: boolean; left: number } | null = null;
+  /** The height of the last grid lined up on, for putting the car back on it. */
+  private gridY = 0;
+  /** Whether the car has been slowed since the finish (`FINISH_EASE_SPEED`). */
+  private eased = true;
+  /** Seconds until an ambush may be offered: held up through every event. */
+  private ambushRest = 0;
+
   /** The ambush being escaped, if any (#92). */
   readonly ambush = new CityAmbush();
   /** The rival being run down for their car, if any (#66). */
@@ -617,6 +631,11 @@ export class CityWorld {
   readonly drift: boolean;
   private readonly withPolice: boolean;
   private bustHold = 0;
+  /** Ground covered per second, smoothed over about one: see `STUCK_MOVING`. */
+  private netX = 0;
+  private netZ = 0;
+  private lastX = 0;
+  private lastZ = 0;
   /** Where the car last put real ground behind it, for the stuck clock (#179). */
   private progressX = 0;
   /** Where the box the trapped clock is watching is centred. */
@@ -811,7 +830,7 @@ export class CityWorld {
    * the offer is asking the car to move and it not moving, for `STUCK_TIME`.
    */
   get canRecover(): boolean {
-    if (this.busted) return false;
+    if (this.busted || Math.hypot(this.netX, this.netZ) > STUCK_MOVING) return false;
     // Still where it got stuck. Anything that puts the car somewhere else -
     // lining up on a grid, a shot set up by hand - has already answered the
     // question, and an offer left standing from a minute ago would eat the
@@ -900,6 +919,10 @@ export class CityWorld {
     this.roomX = this.x;
     this.roomZ = this.z;
     this.trappedFor = 0;
+    this.lastX = this.x;
+    this.lastZ = this.z;
+    this.netX = 0;
+    this.netZ = 0;
   }
 
   /**
@@ -914,6 +937,18 @@ export class CityWorld {
   private watchProgress(dt: number, input: InputState): void {
     // Both at once is a burnout (#360), which is standing still on purpose.
     const asked = (input.up || input.down) && !(input.up && input.down);
+    const wentX = this.x - this.lastX;
+    const wentZ = this.z - this.lastZ;
+    this.lastX = this.x;
+    this.lastZ = this.z;
+    // Further than any car drives in a step is a car that was put somewhere.
+    if (Math.hypot(wentX, wentZ) > REFERENCE_TOP_SPEED * 3 * dt) {
+      this.netX = 0;
+      this.netZ = 0;
+    } else {
+      this.netX += wentX - this.netX * dt;
+      this.netZ += wentZ - this.netZ * dt;
+    }
     // The box first, and on its own terms: a swing that resets the short clock
     // below is still inside it (#385).
     if (Math.hypot(this.x - this.roomX, this.z - this.roomZ) > STUCK_ROOM) {
@@ -1030,13 +1065,19 @@ export class CityWorld {
     return rival ? Math.max(0, rival.rep - this.rep.total) : 0;
   }
 
-  /** The ambushes on offer: none until a first bit of Rep, then all of them. */
+  /**
+   * The ambushes on offer: none until a first bit of Rep, and the hot ones not
+   * until a first rival is beaten (`AMBUSH_OPEN_LEVEL`).
+   */
   get openAmbushes(): readonly AmbushSpot[] {
-    return this.rep.total >= AMBUSH_REP ? this.city.ambushes : [];
+    if (this.rep.total < AMBUSH_REP) return [];
+    if (this.beaten > 0) return this.city.ambushes;
+    return this.city.ambushes.filter((spot) => spot.level <= AMBUSH_OPEN_LEVEL);
   }
 
-  /** The ambush the car is parked on, if any (#92). */
+  /** The ambush the car is parked on, if any (#92). Not straight after an event. */
   get atAmbush(): AmbushSpot | null {
+    if (this.ambushRest > 0) return null;
     for (const spot of this.openAmbushes) {
       if (Math.hypot(spot.at.x - this.x, spot.at.z - this.z) < AMBUSH_RANGE) return spot;
     }
@@ -1117,6 +1158,22 @@ export class CityWorld {
     return Math.hypot(route.start.x - this.x, route.start.z - this.z) < ROUTE_START_RANGE ? route : null;
   }
 
+  /**
+   * The race confirm would run again right now, if any: one just lost, from
+   * wherever the car is. Parked on something else that can be started, that is
+   * what the press is for.
+   */
+  get canRetry(): CityRoute | null {
+    const retry = this.retry;
+    if (!retry || this.busted || this.dunked > 0) return null;
+    if (this.ambush.state !== 'idle' || this.claim.state === 'running') return null;
+    if (this.race.state === 'idle') {
+      if (this.atRivalStart || this.atStartLine || this.atAmbush) return null;
+    } else if (this.race.state !== 'finished') return null;
+    // The car may have been changed since, and not every car has an event here.
+    return (retry.ladder ? this.challengeReady : this.eventOn(retry.route) !== null) ? retry.route : null;
+  }
+
   /** The circuit whose start line the car is sitting on, if any (#70). */
   get atStartLine() {
     for (const route of this.city.routes) {
@@ -1138,6 +1195,16 @@ export class CityWorld {
     this.repairFlash = Math.max(0, this.repairFlash - dt);
     this.cardLeft = Math.max(0, this.cardLeft - dt);
     this.sinceHurt += dt;
+    if (this.race.state !== 'idle' || this.ambush.state !== 'idle' || this.claim.state !== 'idle') {
+      this.ambushRest = AMBUSH_REST;
+    } else {
+      this.ambushRest = Math.max(0, this.ambushRest - dt);
+    }
+    // Not under BUSTED or the river, where the press cannot be taken.
+    if (this.retry && !this.busted && this.dunked <= 0) {
+      this.retry.left -= dt;
+      if (this.retry.left <= 0) this.retry = null;
+    }
     // The clock, which runs whatever else is happening - including while the
     // world is frozen on a bust, because a bust is three seconds of a day.
     this.hour = (this.hour + (dt / 60 / DAY_MINUTES) * 24) % 24;
@@ -1162,6 +1229,16 @@ export class CityWorld {
       beaten: this.beaten,
       rivals: RIVALS.length,
       lastBeaten: this.beaten > 0 ? RIVALS[this.beaten - 1].name : null,
+      crowded:
+        this.race.state === 'finished' ||
+        this.claim.state === 'won' ||
+        this.claim.state === 'lost' ||
+        this.cardLeft > 0 ||
+        this.finds.earned !== null ||
+        this.finds.flash !== null ||
+        this.busted ||
+        this.dunked > 0 ||
+        this.canRecover,
     });
     // The end of the ladder stops the world the way BUSTED does. Not until the
     // story has had its line, and not out from under anything still going on.
@@ -1258,6 +1335,8 @@ export class CityWorld {
     // to be unwedged, not one lining up for a race they cannot drive to.
     if (confirmPressed && this.canRecover) {
       this.recover();
+    } else if (confirmPressed && this.canRetry) {
+      this.runAgain();
     } else if (
       (confirmPressed || burnedIn) &&
       // Nor from under BUSTED, which would call the race off as it began.
@@ -1368,7 +1447,12 @@ export class CityWorld {
       crest;
 
     const charged = this.boosting ? this.nitro > 0 : this.nitro >= NITRO_MIN_ENGAGE;
-    const boosting = input.nitro && charged && this.speed > this.maxSpeed * 0.15 && !this.airborne;
+    // Slowed for you after an ordinary finish, once (`FINISH_EASE_SPEED`).
+    if (this.race.state !== 'finished' || this.race.ladder || this.speed <= FINISH_EASE_SPEED) {
+      this.eased = this.race.state !== 'racing';
+    }
+    const easing = this.race.state === 'finished' && !this.eased;
+    const boosting = !easing && input.nitro && charged && this.speed > this.maxSpeed * 0.15 && !this.airborne;
     this.boosting = boosting;
     this.nitro = boosting
       ? Math.max(0, this.nitro - dt * NITRO_DRAIN)
@@ -1427,6 +1511,8 @@ export class CityWorld {
     } else if (this.burnout > 0) {
       // The wheels spin and the car stays where it is: the brake is holding it.
       this.speed = 0;
+    } else if (easing) {
+      this.speed = Math.max(0, accelerate(this.speed, this.braking, dt));
     } else if (input.up) {
       // A part throttle settles at a part of the top speed rather than getting
       // to all of it slowly: what is not being asked for is coasting, and more
@@ -1509,7 +1595,11 @@ export class CityWorld {
         if (this.race.state === 'racing') {
           this.rep.award('raceLoss');
           this.countLoss(this.race.challenger);
-        } else if (this.claim.state === 'running') this.countLoss(this.claim.rival);
+          this.offerRetry(this.race.route, this.race.ladder);
+        } else if (this.claim.state === 'running') {
+          this.countLoss(this.claim.rival);
+          this.offerRetry(this.rivalRoute, true);
+        }
         this.raceChase = -1;
         this.busted = true;
         this.bustHold = CITY_BUST_HOLD;
@@ -1589,15 +1679,30 @@ export class CityWorld {
   }
 
   /** Line up for a race: a rival's when `ladder`, an ordinary one otherwise (#419). */
-  private startRace(route: CityRoute, rival: Rival, ladder: boolean): void {
+  private startRace(route: CityRoute, rival: Rival, ladder: boolean, again = false): void {
     const ease = ladder ? easeFor(this.difficulty, rival, this.losses) : 0;
-    this.race.begin(route, rival, ladder, termsFor(this.difficulty, ease));
+    this.race.begin(route, rival, ladder, termsFor(this.difficulty, ease), again);
+    this.retry = null;
     this.speed = 0;
     this.x = route.start.x;
     this.z = route.start.z;
+    if (again) {
+      // From anywhere, and in any state: the car goes back as it first lined up.
+      this.y = this.gridY;
+      this.falling = false;
+      this.fallSpeed = 0;
+      this.grounded();
+      this.crashFlash = 0;
+      this.shredded = 0;
+      this.drifting = false;
+      this.nitro = 1;
+      this.aimAt(null);
+    } else this.gridY = this.y;
+    this.markProgress();
     // Facing the way it goes, whichever way you drove up: arriving from the
     // far side used to start you with your back to the first corner.
     this.heading = routeHeading(route, 0);
+    this.travel = this.heading;
     for (const car of this.race.field) car.y = surfaceAt(this.city, this.grid, car.x, car.z, this.y).y;
     this.police.reset();
     this.traffic.clear(route.start, START_CLEAR);
@@ -1605,7 +1710,7 @@ export class CityWorld {
     // Whatever the last go cost, this one starts in a car that drives as it
     // should: down to the marks that are only cosmetic (#95). Otherwise a race
     // lost is a slower car on the next grid, and losing makes you lose.
-    if (ladder) this.damage = Math.min(this.damage, DAMAGE_FREE);
+    if (ladder || again) this.damage = Math.min(this.damage, DAMAGE_FREE);
     // A ladder race brings the police (#349); a speed run is a question about
     // your own lap and stays yours.
     // An ordinary race is only chased if somebody sees it (#419).
@@ -1684,6 +1789,7 @@ export class CityWorld {
       return;
     }
     this.countLoss(rival);
+    this.offerRetry(this.race.route, this.race.ladder);
     if (paid !== undefined && place !== null) {
       this.rep.award('racePlace', 1, paid / REP_RACE_WIN, `${ORDINAL[place]} PLACE`);
     } else {
@@ -1710,9 +1816,35 @@ export class CityWorld {
     const rival = this.claim.rival;
     // What they took is worth keeping even when they get away.
     this.savedAt = -1;
-    if (this.claim.state === 'lost') this.countLoss(rival);
+    if (this.claim.state === 'lost') {
+      this.countLoss(rival);
+      this.offerRetry(this.rivalRoute, true);
+    }
     if (this.claim.state !== 'won' || !rival) return;
     this.claimCar(rival);
+  }
+
+  /**
+   * Another go at a race just lost: on one press for a while, and by the line
+   * back to its start after that, unless they were already going somewhere.
+   */
+  private offerRetry(route: CityRoute | null, ladder: boolean): void {
+    if (!route) return;
+    this.retry = { route, ladder, left: RACE_RETRY_TIME };
+    if (!this.marker) this.aimAt({ x: route.start.x, z: route.start.z, label: route.name });
+  }
+
+  /** Back on the grid of the race just lost. */
+  private runAgain(): void {
+    const retry = this.retry;
+    if (!retry) return;
+    const { route, ladder } = retry;
+    const event = ladder ? null : this.eventOn(route);
+    const rival = event ? ordinaryPace(event.difficulty) : this.currentRival;
+    if (!rival) return;
+    this.running = event;
+    this.claim.abandon();
+    this.startRace(route, rival, ladder, true);
   }
 
   /** Another go that ended without the car, whichever half of it was lost. */

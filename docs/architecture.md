@@ -318,7 +318,17 @@ race pace (`RACE_CHASE_PACE`), and you start with no more than cosmetic damage,
 so a race lost does not make the next one harder. `npm run racebench` measures
 it: change any of these and run it.
 
-**An ambush is a scoreboard over the pursuit** (issue #92). `CityAmbush` knows
+**A race lost is offered again** (`CityWorld.canRetry`). Losing, being busted in
+one or letting the runner go leaves the race on confirm for `RACE_RETRY_TIME`,
+wherever the car is, with a line back to the start set as well if nothing else
+was marked. Parked on something else that starts, confirm means that instead.
+The field being home does not end the race either: it starts a clock sized from
+the pace you have held (`CityRace.lastCall`), up to three minutes, so whoever keeps going finishes.
+A clock rather than an open end, because a race has no other way out of it.
+
+**An ambush is a scoreboard over the pursuit** (issue #92). The hot ones
+wait for a first rival beaten and none is offered for `AMBUSH_REST` after any
+event, so the press that follows a first win cannot spring one. `CityAmbush` knows
 nothing about how an escape works: it is told whether the pursuit is clear and
 whether you are busted, and it calls it. That is the whole reason the event
 type is worth having - the pursuit is the best thing the city has, and every

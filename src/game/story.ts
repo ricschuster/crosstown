@@ -29,6 +29,8 @@ export interface StorySnapshot {
   rivals: number;
   /** The one just beaten, by name, for the line about them. */
   lastBeaten: string | null;
+  /** Is a card up that is being read? A line waits for it to go. */
+  crowded: boolean;
 }
 
 const LINES: Record<string, string> = {
@@ -57,7 +59,11 @@ export class Story {
   }
 
   update(dt: number, now: StorySnapshot): void {
-    if (this.current) {
+    if (this.current && now.crowded) {
+      // Crowded out before it was read, so it is told again from the start.
+      this.queue.unshift(this.current.text);
+      this.current = null;
+    } else if (this.current) {
       this.current.left -= dt;
       if (this.current.left <= 0) this.current = null;
     }
@@ -67,7 +73,7 @@ export class Story {
     this.was = { ...now };
     if (was) this.watch(was, now);
 
-    if (!this.current && this.queue.length > 0 && this.sinceShown >= STORY_GAP) {
+    if (!now.crowded && !this.current && this.queue.length > 0 && this.sinceShown >= STORY_GAP) {
       this.current = { text: this.queue.shift()!, left: STORY_HOLD };
       this.sinceShown = 0;
     }

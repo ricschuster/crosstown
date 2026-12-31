@@ -245,6 +245,24 @@ describe.skipIf(!HAS_ROUTES)('racing one', () => {
     expect(race.won).toBe(false);
   });
 
+  it('gives a slow driver who keeps going the time to finish', () => {
+    const race = new CityRace();
+    race.begin(route, rival);
+    run(race, 0, CITY_COUNTDOWN + 0.1, 'racing');
+    // Just slower than the back of the field, which used to be cut off.
+    const pace = REFERENCE_TOP_SPEED * 0.15;
+    let along = 0;
+    let called = false;
+    while (race.state === 'racing') {
+      along += pace * STEP;
+      race.update(STEP, pointAt(route.points, route.length, along), REFERENCE_TOP_SPEED);
+      called ||= race.lastCall !== null;
+    }
+    expect(called).toBe(true);
+    expect(race.outOfTime).toBe(false);
+    expect(race.place).toBe(race.runners);
+  });
+
   // A city has more than one way round a corner. A race scored on distance
   // travelled is a race won by driving in circles.
   it('cannot be won by driving anywhere but the route', () => {
