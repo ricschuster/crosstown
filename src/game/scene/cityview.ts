@@ -15,6 +15,7 @@ import { TouchControls, CITY_BUTTONS, type ControlId } from '../touch';
 import { using } from '../controls';
 import { PadReader, rumble } from '../gamepad';
 import { GameAudio } from '../audio';
+import { Ears } from '../sound/ears';
 import { daylightAt } from './daylight';
 import { AoPass } from './ao';
 import { CAR_PAINT } from './carshape';
@@ -35,8 +36,6 @@ import {
   SPIKE_REACH,
   REPAIR_RANGE,
   DAMAGE_FREE,
-  REFERENCE_TOP_SPEED,
-  CITY_COP_LOSE,
   BLOOM_STRENGTH,
   BLOOM_RADIUS,
   BLOOM_THRESHOLD,
@@ -231,6 +230,7 @@ export class CityView {
    * gesture, so it starts on the first key or the first touch.
    */
   private readonly audio = new GameAudio();
+  private readonly ears = new Ears();
   private readonly director: CameraDirector;
   private accumulator = 0;
   private mode: ViewMode = 'driving';
@@ -713,6 +713,11 @@ export class CityView {
     this.audio.start();
   }
 
+  /** A press in a menu, which sounds although the game behind it is silent. */
+  clickAudio(name: 'move' | 'pick' | 'back'): void {
+    this.audio.click(name);
+  }
+
   /**
    * Ask the browser for its gamepads, which is the only way to hear from one:
    * there is no event for a button. Before the frame, so that a press which
@@ -1086,26 +1091,7 @@ export class CityView {
     this.cityscape.breakables.setBroken(world.broken);
 
     // The camera is the director's business now (#88), not this loop's.
-    // The pursuit is most of the sound: how loud the siren is is how close
-    // they are, which is a thing you can hear before you can see it.
-    // The ones after you (#177). A patrol driving past with its siren off is
-    // not a pursuit, and hearing one wail every time a marked car goes by
-    // would make the sound meaningless.
-    const nearest = world.police.cops.reduce(
-      (best, cop) =>
-        cop.role === 'patrol' ? best : Math.min(best, Math.hypot(cop.x - world.x, cop.z - world.z)),
-      Infinity,
-    );
-    this.audio.update({
-      playing: !title,
-      speedFrac: Math.min(1, Math.abs(world.speed) / REFERENCE_TOP_SPEED),
-      boosting: world.boosting,
-      sirenLevel:
-        world.police.pursuers === 0
-          ? 0
-          : Math.max(0, Math.min(1, 1 - nearest / (CITY_COP_LOSE * 0.7))),
-    });
-    if (world.radio.justSpoke) this.audio.squelch();
+    this.audio.update(this.ears.read(world, input, dt, !title), dt);
 
     // The director is not asked at the title, so its opening pass is still to
     // come when the player picks Play.
