@@ -29,6 +29,19 @@ export const AO = {
   taps: 10,
   /** Metres of depth below which a sample is on the same surface. */
   bias: 0.06,
+  /**
+   * The least light a boxed-in corner keeps. Never 0: a pixel multiplied to
+   * pure black has no colour left, and the grade lifts black as if it were a
+   * grey wall, so every saturated corner came out as a flat pale patch with a
+   * ragged edge (bins, railings, under the car, inside the trees).
+   */
+  floor: 0.22,
+  /**
+   * The widest the samples may spread, as a share of the frame's height. Up
+   * close the world radius covers half the screen, and ten samples over that
+   * are noise the blur cannot hide.
+   */
+  spread: 0.28,
 } as const;
 
 const VERT = `
@@ -53,6 +66,8 @@ const SOLVE = {
     radius: { value: AO.radius * M },
     taps: { value: AO.taps },
     bias: { value: AO.bias * M },
+    aoFloor: { value: AO.floor },
+    spread: { value: AO.spread },
   },
   vertexShader: VERT,
   fragmentShader: `
@@ -62,6 +77,8 @@ const SOLVE = {
     uniform vec2 step;
     uniform float radius;
     uniform float bias;
+    uniform float aoFloor;
+    uniform float spread;
     uniform int taps;
     varying vec2 vUv;
     ${DECODE}
@@ -85,6 +102,8 @@ const SOLVE = {
       float spin = noise * 6.2831853;
       // Screen radius of the world radius at this distance.
       float rs = radius / max(-p.z, 0.1) / tanHalf.y * 0.5;
+      float reach = radius * min(1.0, spread / rs);
+      rs = min(rs, spread);
       float occ = 0.0;
       for (int i = 0; i < 16; i++) {
         if (i >= taps) break;
@@ -99,10 +118,11 @@ const SOLVE = {
         float above = dot(s, n) - bias * max(1.0, -p.z * 0.0002);
         // Occluders count inside the radius and fade out past it, so a far
         // wall seen over a near kerb does not darken the kerb.
-        float range = 1.0 - smoothstep(radius * 0.5, radius * 2.0, len);
+        float range = 1.0 - smoothstep(reach * 0.5, reach * 2.0, len);
         occ += max(above, 0.0) / (len + 0.01) * range;
       }
-      float ao = 1.0 - occ / float(taps) * 5.0;
+      // Eases into the floor instead of clamping at it: see AO.floor.
+      float ao = mix(aoFloor, 1.0, exp(-occ / float(taps) * 9.0 / (1.0 - aoFloor)));
       gl_FragColor = vec4(clamp(ao, 0.0, 1.0));
     }`,
 };

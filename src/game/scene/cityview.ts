@@ -4,7 +4,7 @@ import { TyreSmoke } from './smoke';
 import { CarMotion, poseWheels, tyreRadius } from './carmotion';
 import { AirDust } from './airdust';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { City } from '../city/types';
+import type { City, CityRoad } from '../city/types';
 import { UNITS_PER_METRE } from '../constants';
 import { segmentIntersection } from '../city/grid';
 import { groundAt } from '../city/terrain';
@@ -629,42 +629,73 @@ export class CityView {
     // Boulevards too: the authored network is almost all boulevard (ADR-0009),
     // and a shot that only looks under streets and arterials finds nothing.
     const streets = roads.filter(
-      (r) => (r.class === 'street' || r.class === 'arterial' || r.class === 'boulevard') && r.length > 120 * M,
+      (r) => (r.class === 'street' || r.class === 'arterial' || r.class === 'boulevard'),
     );
 
+    // The drawn network is a chain of short pieces (ADR-0009), so standing back
+    // means walking along the street, not to the far end of one road.
+    const STAND = 60 * M;
+    const at = new Map<number, CityRoad[]>();
+    for (const road of streets) {
+      for (const end of [road.a, road.b]) at.set(end, [...(at.get(end) ?? []), road]);
+    }
+    const walk = (from: { x: number; z: number }, first: CityRoad, toward: number) => {
+      let road = first;
+      let node = toward;
+      let was = from;
+      for (let n = 0; n < 30; n++) {
+        const pos = nodes[node].pos;
+        if (Math.hypot(pos.x - from.x, pos.z - from.z) >= STAND) {
+          // Part of the way down this piece: where the stand-off is reached.
+          const near = Math.hypot(was.x - from.x, was.z - from.z);
+          const t = (STAND - near) / Math.max(1, Math.hypot(pos.x - from.x, pos.z - from.z) - near);
+          return { x: was.x + (pos.x - was.x) * t, z: was.z + (pos.z - was.z) * t };
+        }
+        const head = Math.atan2(pos.x - was.x, pos.z - was.z);
+        let next: { road: CityRoad; node: number; turn: number } | null = null;
+        for (const other of at.get(node) ?? []) {
+          if (other === road) continue;
+          const far = other.a === node ? other.b : other.a;
+          const to = nodes[far].pos;
+          const turn = Math.abs(Math.sin((Math.atan2(to.x - pos.x, to.z - pos.z) - head) / 2));
+          if (turn < 0.35 && (!next || turn < next.turn)) next = { road: other, node: far, turn };
+        }
+        if (!next) return null;
+        was = pos;
+        road = next.road;
+        node = next.node;
+      }
+      return null;
+    };
+
+    // The crossing with the most room under it: the deck is 12 m above sea
+    // level, not above the ground (ADR-0007 rule 11), so on a hillside it can
+    // be at the street's own height or under it.
+    let best: { shot: Shot; room: number } | null = null;
     for (const span of deck) {
       const ia = nodes[span.a].pos;
       const ib = nodes[span.b].pos;
       for (const road of streets) {
-        const ra = nodes[road.a].pos;
-        const rb = nodes[road.b].pos;
-        const cross = segmentIntersection(ia, ib, ra, rb);
+        if (road.bridge) continue;
+        const cross = segmentIntersection(ia, ib, nodes[road.a].pos, nodes[road.b].pos);
         if (!cross) continue;
-        // The deck is 12 m above sea level, not above the ground (ADR-0007
-        // rule 11), so on a hillside it can be at the street's own height or
-        // under it. An overpass needs room under it to be one.
-        if (nodes[span.a].y - this.groundY(cross.x, cross.z) < 6 * M) continue;
-
-        // Stand back down the street, far enough that the deck is in frame, and
-        // toward whichever end has more of it: past its end is off the road,
-        // which by a bank is in the river.
-        const len = Math.max(1, Math.hypot(rb.x - ra.x, rb.z - ra.z));
-        const dir = { x: (rb.x - ra.x) / len, z: (rb.z - ra.z) / len };
-        const along = (cross.x - ra.x) * dir.x + (cross.z - ra.z) * dir.z;
-        const away = along > len / 2 ? -1 : 1;
-        const back = Math.min(150 * M, (away < 0 ? along : len - along) * 0.9);
-        if (back < 60 * M || road.bridge) continue;
-
-        // Eye height on the ground where it stands, not a fixed height: a fixed
-        // one is under the hill as often as it is over the road.
-        const eye = { x: cross.x + dir.x * back * away, z: cross.z + dir.z * back * away };
         const ground = this.groundY(cross.x, cross.z);
-        return {
-          position: new THREE.Vector3(eye.x, this.groundY(eye.x, eye.z) + 3 * M, eye.z),
-          target: new THREE.Vector3(cross.x, ground + (nodes[span.a].y - ground) * 0.65, cross.z),
+        const room = nodes[span.a].y - ground;
+        if (room < 5 * M || (best && room <= best.room)) continue;
+        const eye = walk(cross, road, road.a) ?? walk(cross, road, road.b);
+        if (!eye) continue;
+        best = {
+          room,
+          shot: {
+            // Eye height on the ground where it stands, not a fixed height: a
+            // fixed one is under the hill as often as it is over the road.
+            position: new THREE.Vector3(eye.x, this.groundY(eye.x, eye.z) + 3 * M, eye.z),
+            target: new THREE.Vector3(cross.x, ground + room * 0.65, cross.z),
+          },
         };
       }
     }
+    if (best) return best.shot;
     return null;
   }
 
