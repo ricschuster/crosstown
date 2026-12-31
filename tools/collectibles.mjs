@@ -53,6 +53,9 @@ const boards = COLLECTIBLE_PLACES.map((p) => ({ ...p }));
 let breakables = BREAKABLE_PLACES.map((p) => ({ ...p }));
 const metres = (p) => `${(p.x / M).toFixed(1)},${(p.z / M).toFixed(1)}`;
 
+/** Further than this above or below its road, a car on the road goes by a stack. */
+const STACK_REACH = 2 * M;
+
 /** The nearest road to a point that a thing could stand beside, and where along it. */
 function nearestRoad(at, level) {
   let best = null;
@@ -154,6 +157,15 @@ if (has('--refit')) {
     }
     console.log(`${place.kind} ${place.id}: height ${(place.y / M).toFixed(1)} m -> ${(y / M).toFixed(1)} m`);
     place.y = y;
+  }
+  // A stack stands on the kerb of a road, so that road is its height.
+  for (const thing of breakables) {
+    if (thing.kind !== 'stack') continue;
+    const near = nearestRoad(thing, 'surface');
+    const y = roadHeightAt(city, near.road, thing.x, thing.z);
+    if (Math.abs(y - thing.y) < STACK_REACH) continue;
+    console.log(`stack at ${metres(thing)}: height ${(thing.y / M).toFixed(1)} m -> ${(y / M).toFixed(1)} m, ${(near.edge / M).toFixed(1)} m off the road`);
+    thing.y = y;
   }
 }
 

@@ -6,7 +6,8 @@ import { BREAKABLE_PLACES, COLLECTIBLE_PLACES } from './city/foundplaces';
 import { AUTHORED_ROADS } from './city/roads';
 import { Rng } from './city/rng';
 import { Collectibles } from './collectibles';
-import { CITY_SEED } from './constants';
+import { roadHeightAt } from './city/grid';
+import { CITY_SEED, UNITS_PER_METRE as M } from './constants';
 
 const city = kestrelBay();
 
@@ -76,10 +77,23 @@ describe('a city that changes around them', () => {
     expect(stranded(city)).toEqual([
       { id: 26, why: 'stands in a road' },
       { id: 72, why: 'stands in a road' },
-      // 14 m over the road below it, so nobody can be clocked by it.
-      { id: 105, why: 'no road reaches it' },
       { id: 111, why: 'stands in a road' },
     ]);
+  });
+
+  it('stands every stack at the height of its road', () => {
+    // Placed by the terrain, 44 of the 60 were metres under the street.
+    for (const thing of BREAKABLE_PLACES.filter((b) => b.kind === 'stack')) {
+      const off = city.roads
+        .filter((road) => {
+          const [a, b] = [city.nodes[road.a].pos, city.nodes[road.b].pos];
+          const [dx, dz] = [b.x - a.x, b.z - a.z];
+          const along = Math.max(0, Math.min(1, ((thing.x - a.x) * dx + (thing.z - a.z) * dz) / (dx * dx + dz * dz)));
+          return Math.hypot(thing.x - a.x - dx * along, thing.z - a.z - dz * along) < road.width / 2 + 4 * M;
+        })
+        .map((road) => Math.abs(roadHeightAt(city, road, thing.x, thing.z) - thing.y));
+      expect(Math.min(...off), `stack at ${thing.x}, ${thing.z}`).toBeLessThan(2 * M);
+    }
   });
 
   it('moves nothing when a road is added', { timeout: 90_000 }, () => {

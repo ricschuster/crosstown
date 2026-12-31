@@ -14,7 +14,7 @@ const STEP = 1 / 60;
 /** A quiet car, standing still. Scripts change what they need to. */
 export const still = (over = {}) => ({
   driving: true, car: CARS[0], pace: 0, speed: 0, throttle: 0, spinning: false, boosting: false,
-  squeal: 0, grit: 0, shredded: false, tunnel: false, sources: [], shots: [], track: 'cruise', muffled: false, ...over,
+  squeal: 0, rain: 0, grit: 0, shredded: false, tunnel: false, sources: [], shots: [], track: 'cruise', muffled: false, ...over,
 });
 
 const composed = new Map();
