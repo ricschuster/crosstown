@@ -2994,6 +2994,8 @@ export const RADIO_HOLD = 7;
  */
 export const STORY_HOLD = 6;
 export const STORY_GAP = 1.5;
+/** Seconds the end card is up before a press can close it (`finale.ts`). */
+export const FINALE_HOLD = 1;
 export const RADIO_LINES = 3;
 /** Anything still queued after this is stale news and is dropped. */
 export const RADIO_QUEUE = 4;

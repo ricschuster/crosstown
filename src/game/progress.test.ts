@@ -29,6 +29,7 @@ const filled = (): Progress => ({
   story: ['first-find'],
   lessons: ['drive'],
   hurt: [7, 0.4],
+  losses: [7, 3],
 });
 
 describe('the save format', () => {

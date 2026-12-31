@@ -133,8 +133,8 @@ paragraph there and a line here, in the same PR.
 **Pursuit:**
 
 - A pursuit has to be started by something seen (#177) - `CityPolice.witness`
-- A pursuit has to be able to end (#178): busts gate on slowness, searches end
-  on the clock, and `RepLedger.forfeit` never goes past the start - `npm run
+- A pursuit has to be able to end (#178): busts gate on slowness, a stopped car
+  is reached by road (`city/roadfield.ts`), searches end on the clock, and `RepLedger.forfeit` never goes past the start - `npm run
   endings`
 - A pursuit can step off the road, only just (#220) - `cutsCorner`, using the
   sim's own `onRoad`
@@ -169,8 +169,11 @@ paragraph there and a line here, in the same PR.
 - Rep is one currency and its own module (#64) - `rep.ts`
 - The ladder is a price, not a queue (#91, #419) - `rivals.ts`,
   `CityWorld.rivalRoute`
+- Difficulty scales an event, fixed when it starts; Normal is the tuning itself -
+  `difficulty.ts`, `easeFor`
 - A ladder rival is two fights: the race, then catching and wrecking the
   runner (#66); claiming does not put you in the car
+- The ladder ends once, with a card the save remembers was read - `finale.ts`
 - A race is checkpoints for you and a distance for the field (#70-#72) -
   `CityRace`, `city/routes.ts`
 - A car is a set of multipliers (#67, #434) - `cars.ts`,

@@ -3785,6 +3785,31 @@ describe('the end of a pursuit', () => {
     placeOnRoad(world.city, cop, 0);
   }
 
+  /**
+   * A stopped car is always reached, or given up on.
+   *
+   * Units went by eye, to the road ending nearest the car, and turned back when
+   * they had passed it. On a street that goes by 140 m off and comes no nearer
+   * they turned back for ever, in sight of the car the whole time, so there was
+   * neither a bust nor a search. Each of these is a place that did that.
+   */
+  it.each([
+    ['below a street that passes and never comes nearer', -1776, 603, 1],
+    ['on open ground past the leash', -1636, 1056, 1],
+    ['on a road, at full heat', 1868, -1942, 6],
+    ['where the way round goes out of range first', 1791, -1874, 1],
+  ])('ends for a car stopped %s', (_where, x, z, level) => {
+    const world = new CityWorld(undefined, { traffic: false });
+    world.x = x * UNITS_PER_METRE;
+    world.z = z * UNITS_PER_METRE;
+    world.y = groundAt(world.city.terrain, world.x, world.z);
+    world.step(STEP, NONE);
+    world.police.heat = (level - 0.5) / HEAT_LEVEL_COUNT;
+    world.police.rammed(world);
+    world.police.ambush(world, level, 2, 200 * UNITS_PER_METRE);
+    expect(stepUntil(world, () => world.busted || world.police.state === 'clear', 200)).toBe(true);
+  });
+
   it('busts a car that has stopped with a unit on it', () => {
     const world = wanted(3);
     const cop = onTheBumper(world);

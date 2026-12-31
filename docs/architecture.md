@@ -162,7 +162,11 @@ needed to make the timer reachable at all. A search that finds nobody still
 has to end one, so `SEARCH_UNITS` sweep the area and the clock runs even
 while you sit inside it; their doc comments in `constants.ts` have the
 reasoning and the measurement that forced it (100% of stopped pursuits
-deadlocked at heat 6 before this). `RepLedger.forfeit` takes back what that
+deadlocked at heat 6 before this). A car that has stopped is approached by the
+shortest way there is by road (`city/roadfield.ts`, `CityPolice.wayTo`) and then
+over open ground, never by eye: going by eye, a unit on a street that passed the
+car and came no nearer turned back and forth in sight of it for ever.
+`RepLedger.forfeit` takes back what that
 pursuit paid and never past where it started - a bust that can re-lock an
 already-earned rival is progress going backwards. `npm run endings` is the
 probe for all of it.
@@ -246,6 +250,17 @@ to anyone, which end at the finish, and the next rival races you from a line
 of their own (`CityWorld.rivalRoute`) that only exists once `challengeReady`.
 Only a rival race calls the police at the lights and ends in the claim.
 
+**Difficulty is a few factors on an event, in one file.** `difficulty.ts` holds
+what Relaxed, Normal and Hard scale: the field's pace, a speed run's target, the
+runner's pace and toughness, and the heat and pace of the police in a race.
+Normal is one everywhere, so `constants.ts` stays the tuning and every probe and
+playtest measures it; tune there, not here. The world is handed the setting
+(`CityWorldOptions.difficulty`, then `main.ts` on every change) and an event
+copies its terms when it begins, so a change waits for the next one. It is a
+setting and not part of the save, and it never touches Rep. The safety net is
+in the same file: a rival who keeps winning holds back a little (`easeFor`)
+and draws one heat level less, capped, not on Hard, and the HUD always says so.
+
 **Collectibles are city data, and the collection is not** (issue #93).
 Where the billboards and speed cameras stand is written down in
 `city/foundplaces.ts`; `collectibles.ts` owns the half that belongs to a
@@ -317,6 +332,13 @@ being asked to move and not moving it offers a reset. The reset takes priority
 over everything else confirm can mean, and puts the car on the *nearest* road
 keeping heat, damage and any running event - which is what stops a free reset
 being a way out of a pursuit.
+
+**The ladder ends once.** Claiming the last rival owes the player a card
+(`finale.ts`, drawn by `scene/finalecard.ts`), which goes up when the story has
+said its line and nothing is still going on, stops the world the way BUSTED
+does, and closes on confirm. What is saved is that it was *read*, among the
+story's moments, so a reload before then shows it again. A scripted run past the
+last claim has to press confirm or it stands still.
 
 **A ladder rival is two fights** (issue #66). Winning the race pays and
 nothing else: the rival runs, and the ladder does not move until you have

@@ -20,6 +20,7 @@
 // Usage:
 //   npm run ladder                       # an expert (0.85), seed 1
 //   npm run ladder -- --skill 0.6 --seed 3 --hours 12 --tries 8
+//   npm run ladder -- --skill 0.6 --difficulty relaxed   # or normal, hard
 import { createServer } from 'vite';
 import { worldFactory } from './freshworld.mjs';
 import { driveRoute } from './citydriver.mjs';
@@ -35,6 +36,10 @@ const HOURS = flag('--hours', 12);
 /** Goes at one rival before calling them unbeatable for this driver. */
 const TRIES = flag('--tries', 8);
 
+const named = process.argv.indexOf('--difficulty');
+const DIFFICULTY = named === -1 ? 'normal' : process.argv[named + 1];
+if (!['relaxed', 'normal', 'hard'].includes(DIFFICULTY)) throw new Error(`no difficulty called ${DIFFICULTY}`);
+
 const server = await createServer({
   appType: 'custom',
   server: { middlewareMode: true, ws: false, hmr: false },
@@ -47,9 +52,10 @@ const { CARS } = await server.ssrLoadModule('/src/game/cars.ts');
 const { routeTo } = await server.ssrLoadModule('/src/game/city/navigate.ts');
 
 const NONE = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
-const world = freshWorld({ drift: false, fieldBodies: !process.argv.includes('--ghost') });
+const world = freshWorld({ drift: false, difficulty: DIFFICULTY, fieldBodies: !process.argv.includes('--ghost') });
 let clock = 0;
 let busts = 0;
+let cards = 0;
 let seed = SEED * 100;
 {
   // Count the time and the busts where every leg passes through.
@@ -59,6 +65,11 @@ let seed = SEED * 100;
     step(dt, input);
     clock += dt;
     if (world.busted && !was) busts++;
+    // Read the end card the way a player does, or nothing moves again.
+    if (world.finale.state === 'up') {
+      cards++;
+      for (let i = 0; world.finale.state === 'up' && i < 600; i++) step(dt, { ...NONE, confirm: i === 120 });
+    }
   };
 }
 const gap = (p) => Math.hypot(p.x - world.x, p.z - world.z);
@@ -131,7 +142,7 @@ function settle() {
   while (world.busted) world.step(K.STEP, NONE);
 }
 
-console.log(`THE LADDER, FROM NOTHING - driver ${SKILL}, seed ${SEED}\n`);
+console.log(`THE LADDER, FROM NOTHING - driver ${SKILL}, seed ${SEED}, ${DIFFICULTY}\n`);
 const rows = [];
 let blocked = null;
 let grind = 0;
@@ -181,8 +192,15 @@ for (const r of [['rank', 'rival', 'minutes', 'other races', 'goes', 'chases', '
 if (world.beaten === RIVALS.length) {
   // The ending is only an ending if the city is still there afterwards.
   settle();
-  const open = enter(world.city.routes[0].start);
-  console.log(`\nLADDER CLEARED in ${stamp()}; story: "${world.story.current?.text ?? '-'}"; an ordinary race still starts: ${open}`);
+  // Tried again after a bust: arriving with the police behind you is not the
+  // race refusing to start.
+  let open = false;
+  for (let i = 0; i < 3 && !open; i++) {
+    settle();
+    open = enter(world.city.routes[0].start);
+  }
+  console.log(`\nLADDER CLEARED in ${stamp()}; story told: ${world.story.seen.has('top')}; end card shown and read: ${cards === 1 && world.story.seen.has('finale')}; an ordinary race still starts: ${open}`);
+  if (!open || cards !== 1) process.exitCode = 1;
 } else {
   console.log(`\nNOT CLEARED: ${world.beaten} of ${RIVALS.length} after ${stamp()}, Rep ${Math.round(world.rep.total)} - ${blocked ?? 'out of time'}`);
   process.exitCode = 1;

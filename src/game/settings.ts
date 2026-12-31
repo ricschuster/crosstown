@@ -1,3 +1,4 @@
+import { DIFFICULTIES, type Difficulty } from './difficulty';
 import { getStore } from './storage';
 
 /**
@@ -8,8 +9,9 @@ import { getStore } from './storage';
  * that will not parse must not cost anybody their cars. Validated field by
  * field on the way in, the way `progress.ts` reads a save.
  *
- * Nothing here acts on a setting. The audio reads the levels and the renderer
- * reads the quality, both through `onSettings`, so neither knows a menu exists.
+ * Nothing here acts on a setting. The audio reads the levels, the renderer
+ * the quality and the world is handed the difficulty (`main.ts`), all through
+ * `onSettings`, so none of them knows a menu exists.
  */
 const STORAGE_KEY = 'crosstown.settings.v1';
 
@@ -26,6 +28,8 @@ export interface Settings {
   /** 0..1, under `master`. */
   music: number;
   quality: Quality;
+  /** How hard events fight back. Here and not in the save, so changing it costs nobody anything. */
+  difficulty: Difficulty;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -33,6 +37,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   effects: 1,
   music: 0.7,
   quality: 'auto',
+  difficulty: 'normal',
 };
 
 /** Read a record, taking the default for anything missing or out of range. */
@@ -52,6 +57,7 @@ export function decodeSettings(raw: string | null): Settings {
     effects: level('effects'),
     music: level('music'),
     quality: QUALITIES.find((q) => q === parsed?.quality) ?? DEFAULT_SETTINGS.quality,
+    difficulty: DIFFICULTIES.find((d) => d === parsed?.difficulty) ?? DEFAULT_SETTINGS.difficulty,
   };
 }
 
