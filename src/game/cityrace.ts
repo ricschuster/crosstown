@@ -16,6 +16,9 @@ import {
   FIELD_LANE_WIDEST,
   FIELD_CLEAR,
   FIELD_YIELD_RANGE,
+  LAST_CALL_MAX,
+  LAST_CALL_MIN,
+  LAST_CALL_SLACK,
   SPEEDRUN_TARGET,
   SPEEDRUN_TARGET_PER_DIFFICULTY,
   SPEEDRUN_SETTLE,
@@ -203,6 +206,13 @@ export class CityRace {
   /** True on the step a race finishes, so the world can pay for it once. */
   justFinished = false;
 
+  /** Seconds left to finish, once the whole field is home. Null until then. */
+  lastCall: number | null = null;
+  /** True when that ran out: lost without reaching the line. */
+  outOfTime = false;
+  /** Is this another go at a race just lost? The course has been shown already. */
+  again = false;
+
   /** Seconds since the lights went. The clock a speed run is scored against. */
   elapsed = 0;
 
@@ -285,7 +295,7 @@ export class CityRace {
    * Line up for a lap of `route` against `rival`: a rival's race when
    * `ladder`, and otherwise an ordinary one with `rival` as the pace (#419).
    */
-  begin(route: CityRoute, rival: Rival, ladder = true, terms: Readonly<Terms> = NORMAL_TERMS): void {
+  begin(route: CityRoute, rival: Rival, ladder = true, terms: Readonly<Terms> = NORMAL_TERMS, again = false): void {
     this.terms = terms;
     this.route = route;
     this.ladder = ladder;
@@ -297,6 +307,9 @@ export class CityRace {
     this.won = false;
     this.justFinished = false;
     this.tookOut = false;
+    this.lastCall = null;
+    this.outOfTime = false;
+    this.again = again;
     this.elapsed = 0;
 
     this.field.length = 0;
@@ -381,9 +394,19 @@ export class CityRace {
       this.finish(this.isSpeedRun ? this.average >= this.targetAverage : this.position === 1);
       return;
     }
-    // A circuit is over once the whole field has finished, which is you last.
-    // A speed run has nobody to lose to, so it runs until you finish it.
-    if (!this.isSpeedRun && this.field.every((car) => car.out || car.dist >= finishLine)) this.finish(false);
+    // Once the whole field is home the clock starts on you, and the race is
+    // over when it runs out. A speed run has nobody to lose to, so it runs
+    // until you finish it.
+    if (this.isSpeedRun) return;
+    if (this.lastCall !== null) {
+      this.lastCall -= dt;
+      if (this.lastCall > 0) return;
+      this.outOfTime = true;
+      this.finish(false);
+    } else if (this.field.every((car) => car.out || car.dist >= finishLine)) {
+      const needed = ((finishLine - this.playerDist) * this.elapsed) / Math.max(1, this.playerDist);
+      this.lastCall = Math.max(LAST_CALL_MIN, Math.min(LAST_CALL_MAX, needed * LAST_CALL_SLACK));
+    }
   }
 
   /**

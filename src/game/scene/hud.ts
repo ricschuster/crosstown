@@ -1044,19 +1044,17 @@ export class Hud {
           text: race.isSpeedRun
             ? `${Math.round(race.average * DISPLAY_MAX_KMH)} km/h average, ` +
               `target ${Math.round(race.targetAverage * DISPLAY_MAX_KMH)}`
-            : `${ORDINALS[race.position] ?? race.position} of ${race.runners}`,
+            : `${ORDINALS[race.position] ?? race.position} of ${race.runners}${race.outOfTime ? '  ·  out of time' : ''}`,
           size: SIZE.title,
           colour: COLOUR.text,
         },
       ];
       if (!race.won) {
-        lines.push({
-          text:
-            race.position <= 2
-              ? 'A part earned anyway - top two counts'
-              : 'Drive back to the start line to try again',
-          size: SIZE.body,
-        });
+        // By place, as the part is: a lost speed run has a position of 1.
+        if (race.place !== null && race.place <= 2) {
+          lines.push({ text: 'A part earned anyway - top two counts', size: SIZE.body });
+        }
+        lines.push(...this.again(world));
       }
       this.notice('middle', race.won ? COLOUR.good : COLOUR.bad, lines);
       return;
@@ -1072,6 +1070,8 @@ export class Hud {
       this.arrow(world);
       return;
     }
+
+    this.lastCall(world);
 
     // A sprint has no laps (#397): how far is left is the number that matters.
     const sprint = route.kind === 'sprint';
@@ -1093,6 +1093,18 @@ export class Hud {
     this.arrow(world);
   }
 
+  /** The way back into a race just lost: one press, or the line to its start. */
+  private again(world: CityWorld): Line[] {
+    const route = world.canRetry;
+    if (!route) return [];
+    const lines: Line[] = [
+      { text: `${controlName('confirm')}  -  race again from the start line`, size: SIZE.title, weight: 800, colour: COLOUR.warn },
+    ];
+    // Only when the line is to there, and not to somewhere they chose.
+    if (world.marker?.label === route.name) lines.push({ text: 'or follow the line back to it', size: SIZE.body });
+    return lines;
+  }
+
   /** Said wherever the rival is offered, when they are holding back (`easeFor`). */
   private easing(world: CityWorld): Line[] {
     const rival = world.currentRival;
@@ -1102,10 +1114,30 @@ export class Hud {
     ];
   }
 
+  /** The clock on a slow finish, once everybody else is home. */
+  private lastCall(world: CityWorld): void {
+    const left = world.race.lastCall;
+    if (left === null) return;
+    const seconds = Math.ceil(left);
+    this.notice('top', COLOUR.warn, [
+      {
+        text: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} TO FINISH`,
+        size: SIZE.title,
+        weight: 800,
+        colour: COLOUR.warn,
+      },
+      { text: 'the rest of the field is home', size: SIZE.body },
+    ]);
+  }
+
   /** What can be started from here, or the nearest start line there is. */
   private offer(world: CityWorld): void {
     // The Quick Menu lists the events itself, and a bust or the river is over it.
     if (this.wheel || world.busted || world.dunked > 0) return;
+    if (world.canRetry) {
+      this.notice('foot', COLOUR.warn, this.again(world));
+      return;
+    }
     // The same order ENTER is read in: a race the rival will take beats an
     // ambush on the same spot. The HUD used to ask the other way round, and
     // on the Marrow Field Run's start - where an ambush spot sits on the
@@ -1258,6 +1290,7 @@ export class Hud {
           colour: COLOUR.warn,
         });
       }
+      lines.push(...this.again(world));
       this.notice('middle', took ? COLOUR.good : COLOUR.bad, lines);
       return;
     }

@@ -254,7 +254,6 @@ if (want('events')) {
     world.x = route.start.x;
     world.z = route.start.z;
     world.y = 0;
-    world.rep.total = K.AMBUSH_REP;
     world.step(K.STEP, { ...NONE, confirm: true });
     if (world.race.state !== 'countdown') {
       console.log(`\n${route.name.toUpperCase()}: would not start (state ${world.race.state})`);
@@ -315,6 +314,9 @@ if (want('ambushes')) {
 
   for (const spot of city.ambushes) {
     const world = freshWorld({ drift: false });
+    // Enough Rep to be offered one, and a rival down for the hot ones.
+    world.rep.total = K.AMBUSH_REP;
+    world.beaten = 1;
     world.x = spot.at.x;
     world.z = spot.at.z;
     world.y = 0;

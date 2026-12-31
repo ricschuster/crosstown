@@ -38,8 +38,9 @@ city to smash and twenty-five speed cameras to be clocked by, and seven more
 cars are parked around it: drive into one and it is yours, no menu and no
 money. Six events run through the city, unlocked by Rep - three laps of real
 streets against a field of six, or a single lap scored on the average speed you
-held over it. Once you have a little Rep, five ambushes drop you stationary and
-already surrounded, with one job.
+held over it. Once you have a little Rep, ambushes drop you stationary and already
+surrounded, with one job; the hotter ones wait until a first rival is beaten.
+A race lost can be run again on one press, from wherever you are.
 
 The car takes damage and loses speed and grip with it; six drive-through
 workshops put it right without stopping, and doing that while the police are

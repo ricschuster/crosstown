@@ -1578,6 +1578,13 @@ export const STUCK_PROGRESS = m(12);
  */
 export const STUCK_ROOM = m(40);
 export const STUCK_TRAPPED_TIME = 8;
+/**
+ * Ground covered this fast over the last second or so is a car that has got
+ * away, whatever the clocks above still say. They only let go once it is clear
+ * of the box, so the offer used to ride along with a car already doing 73 km/h.
+ * Net ground, not speed: rocking in a corner covers none.
+ */
+export const STUCK_MOVING = kmh(30);
 
 /**
  * Boulevards (#115): the roads that bend. Laid over the finished grid and
@@ -2556,6 +2563,31 @@ export const CITY_COUNTDOWN = 3;
 export const START_CLEAR = m(120);
 /** How long the result banner holds before control comes back. */
 export const CITY_RESULT_HOLD = 5;
+/**
+ * How long a race just lost can be run again on one press, wherever the car
+ * has got to. Longer than the card, so there is time to decide after reading
+ * it; not for good, or confirm would mean that for the rest of the drive.
+ */
+export const RACE_RETRY_TIME = 15;
+/**
+ * The time left to finish once the whole field is home, in place of the race
+ * ending under you the moment they are.
+ *
+ * Sized from the race being driven: the distance left at the pace held so far,
+ * with `LAST_CALL_SLACK` over, so anybody who keeps going as they were gets to
+ * the line. A clock and not an open end, because a race has no other way out:
+ * somebody who has given up needs it to finish without them.
+ */
+export const LAST_CALL_SLACK = 1.25;
+export const LAST_CALL_MIN = 30;
+export const LAST_CALL_MAX = 180;
+/**
+ * The car brakes itself after an ordinary finish, down to this. The first
+ * race's line is on a bend: flat out and reading the card, the road ran out
+ * under three seconds later. Not in a rival's race, which has a runner to
+ * catch or the police behind it.
+ */
+export const FINISH_EASE_SPEED = kmh(50);
 
 /**
  * A full field (#71).
@@ -2699,6 +2731,13 @@ export const AMBUSH_FIRST_LEVEL = 2;
  * marker that does nothing when you reach it is worse than none.
  */
 export const AMBUSH_REP = 900;
+/**
+ * The hottest one offered before a rival has been beaten. Rep alone was not
+ * enough: the first win pays it, on the spot, beside the heat-five one.
+ */
+export const AMBUSH_OPEN_LEVEL = 3;
+/** Seconds after any event before one is offered: ENTER there still means the last thing. */
+export const AMBUSH_REST = 10;
 /** How close the cars are when the trap springs, and how many there are. */
 export const AMBUSH_RING = m(55);
 export const AMBUSH_CARS = 4;
