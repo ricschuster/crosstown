@@ -1,4 +1,6 @@
 import { onApron } from './city/aprons';
+import { aheadOf, nearestRoad, roadField } from './city/roadfield';
+import type { RoadField } from './city/roadfield';
 import {
   COP_RESPAWN,
   COP_BUST_COOLDOWN,
@@ -291,6 +293,11 @@ export class CityPolice {
   /** What set this pursuit off, for the radio to call in (#177). */
   startedBy: Provocation | null = null;
 
+  /** The way to a car that has stopped (`wayTo`), and where that was worked out for. */
+  private field: RoadField | null = null;
+  private fieldOn: CityRoad | null = null;
+  private fieldAt = { x: 0, z: 0 };
+
   private sinceSpawn = 0;
   private sinceBlock = 0;
   /**
@@ -364,6 +371,7 @@ export class CityPolice {
 
     const speed = maxSpeed * this.force.speed;
     this.chaseSpeed = speed;
+    this.field = this.wayTo(player, maxSpeed);
     for (const cop of this.cops) {
       // A patrol is not chasing anybody (#177): it cruises the network at the
       // road's own pace and picks junctions the way traffic does, which is
@@ -413,7 +421,10 @@ export class CityPolice {
       // Past you, and not an Enforcer, whose whole job is to come at you head
       // on (#422). Only while it can see you: in a search it is going where it
       // was sent, not after a car.
-      if (cop.role === 'chase' && this.state === 'pursuit' && cop.offRoad === 0) this.holdAhead(cop, player);
+      // Neither, once the car has all but stopped: then they come to it.
+      const field = this.wayFor(cop);
+      if (field && cop.offRoad === 0) this.closeIn(cop, field);
+      else if (cop.role === 'chase' && this.state === 'pursuit' && cop.offRoad === 0) this.holdAhead(cop, player);
       // Off the road after you, if that is where you went (#220).
       if (this.cutsCorner(cop, player, dt)) continue;
 
@@ -431,6 +442,11 @@ export class CityPolice {
       // wrong question for it: it is out sweeping an area that can be wider
       // than `CITY_COP_LOSE`, and culling it on distance from the car deleted
       // every unit sent to look before it arrived (#178).
+      //
+      // Nor is a unit going round by the road to a car that has stopped: the
+      // way there can lead further off first, and deleting it there sent the
+      // next one from the same street to be deleted in the same place.
+      if (cop.role !== 'patrol' && this.wayFor(cop) && this.stoodAt(player)) continue;
       const searching = this.state === 'cooldown' && this.search;
       const reach = cop.role === 'patrol'
         ? PATROL_RADIUS * 1.35
@@ -801,6 +817,9 @@ export class CityPolice {
       this.state = 'pursuit';
       this.search = null;
       this.unseen = 0;
+      // Found, so there is nowhere else to look. Left set, the next search sent
+      // them to the last one's spots instead of to where they had just had you.
+      for (const cop of this.cops) cop.look = undefined;
       return;
     }
 
@@ -960,8 +979,11 @@ export class CityPolice {
       // between the two for ever - eight units parked 40 m from a car stopped
       // beside a boulevard, the bust never in reach, and 100% of stopped heat-6
       // pursuits ending in nothing.
+      //
+      // None of it applies to a unit walking up to a car that has stopped: it
+      // goes all the way, across any road in between.
       const left = cop.offRoad > cop.road.width;
-      if ((left && onRoad(cop.x, cop.z, cop.y)) || cop.offRoad > COP_LEASH) {
+      if (!this.stoodAt(player) && ((left && onRoad(cop.x, cop.z, cop.y)) || cop.offRoad > COP_LEASH)) {
         cop.offRoad = 0;
         this.rejoin(cop);
       }
@@ -978,7 +1000,12 @@ export class CityPolice {
     // a ten-metre street count as off-road, so clipping a kerb sent the whole
     // pursuit across the pavement after it.
     if (cop.role === 'patrol') return false;
-    if (this.gapTo(cop, player) > COP_LEASH) return false;
+    //
+    // The leash is for a car on the move. One that has stopped further out
+    // than that, on a beach or in the middle of the airfield, is walked to
+    // from the nearest point on the network: in sight and out of reach, it
+    // was wanted for ever, and there is a lot of ground like that.
+    if (this.gapTo(cop, player) > COP_LEASH && !(this.stoodAt(player) && this.arrived(cop))) return false;
     if (player.onRoad !== null || player.onRoad === undefined) return false;
     cop.offRoad = 1;
     return false;
@@ -992,20 +1019,7 @@ export class CityPolice {
    * is the same question `CityWorld.recover` answers for the player.
    */
   private rejoin(cop: Cop): void {
-    let best = cop.road;
-    let bestGap = Infinity;
-    for (const road of this.city.roads) {
-      if (this.city.nodes[road.a].level !== 'surface') continue;
-      const a = this.city.nodes[road.a].pos;
-      const b = this.city.nodes[road.b].pos;
-      const mx = (a.x + b.x) / 2;
-      const mz = (a.z + b.z) / 2;
-      const gap = Math.hypot(mx - cop.x, mz - cop.z);
-      if (gap < bestGap) {
-        bestGap = gap;
-        best = road;
-      }
-    }
+    const best = nearestRoad(this.city, cop);
     cop.road = best;
     // Where along it the car actually is, so it rejoins beside itself rather
     // than at one end of the street it happens to be standing on.
@@ -1347,6 +1361,13 @@ export class CityPolice {
     const options = exitsFrom(this.city, cop, node);
     if (options.length === 0) return null;
 
+    // On a car that has stopped, by the road that gets there (`wayTo`).
+    const field = this.wayFor(cop as Cop);
+    if (field) {
+      const way = (road: CityRoad) => aheadOf(field, road, node, 0);
+      return options.reduce((best, road) => (way(road) < way(best) ? road : best));
+    }
+
     // During a search they do not know where you are, so they head for the
     // spot they are checking rather than driving straight at a car they cannot
     // see. Each unit has its own (#178), or a search is one car's worth of
@@ -1409,6 +1430,72 @@ export class CityPolice {
       cop.speed = Math.min(cop.speed, Math.abs(player.speed) * COP_HOLD_PACE);
       return;
     }
+    cop.forward = !cop.forward;
+    cop.t = 1 - cop.t;
+    cop.speed *= COP_TURN_KEPT;
+  }
+
+  /**
+   * The way to a car that has all but stopped, by road, or null.
+   *
+   * At speed they go by eye: the road that ends nearest you, which is right
+   * for something that will be somewhere else in ten seconds. For a car that
+   * has stopped it can be wrong for ever. A unit on a street that passes 140 m
+   * away and gets no nearer went past the closest point, turned back
+   * (`holdAhead`), passed it again and turned back again, in sight the whole
+   * time: the search never starts, the bust is never in reach, and a pursuit
+   * of a parked car runs until the player moves. So a stopped car is
+   * approached by the shortest way there is.
+   *
+   * It is kept through the search that follows if they lose sight of the car
+   * on the way in: that is where they last had it, and it is not moving.
+   */
+  private wayTo(player: Chased, maxSpeed: number): RoadField | null {
+    if (this.state === 'cooldown') return this.field;
+    if (this.state !== 'pursuit' || Math.abs(player.speed) > maxSpeed * BUST_SPEED_FRAC) return null;
+    const on = (player.onRoad as CityRoad | null | undefined) ?? null;
+    const was = this.field;
+    if (
+      was &&
+      this.fieldOn === on &&
+      Math.hypot(player.x - this.fieldAt.x, player.z - this.fieldAt.z) < CITY_BUST_DISTANCE / 2
+    ) {
+      return was;
+    }
+    this.fieldOn = on;
+    this.fieldAt = { x: player.x, z: player.z };
+    return roadField(this.city, player, on);
+  }
+
+  /** The same, for one unit: not if it has been sent to look somewhere else. */
+  private wayFor(cop: Cop): RoadField | null {
+    return this.state === 'cooldown' && cop.look ? null : this.field;
+  }
+
+  /** Is the car still where it stopped? */
+  private stoodAt(player: Chased): boolean {
+    return (
+      this.field !== null &&
+      Math.hypot(player.x - this.fieldAt.x, player.z - this.fieldAt.z) < CITY_BUST_DISTANCE
+    );
+  }
+
+  /** Is this unit as near to a stopped car as the roads go? */
+  private arrived(cop: Cop): boolean {
+    const field = this.field;
+    if (!field || cop.road.id !== field.road.id) return false;
+    const from = cop.forward ? cop.t : 1 - cop.t;
+    return Math.abs(from * cop.road.length - field.at) < COP_PASSED * 2;
+  }
+
+  /** Turn round where it is, if that is the shorter way to a stopped car. */
+  private closeIn(cop: Cop, field: RoadField): void {
+    const behind = cop.forward ? cop.road.a : cop.road.b;
+    const ahead = cop.forward ? cop.road.b : cop.road.a;
+    const along = cop.t * cop.road.length;
+    const on = aheadOf(field, cop.road, behind, along);
+    const back = aheadOf(field, cop.road, ahead, cop.road.length - along);
+    if (back + COP_PASSED >= on) return;
     cop.forward = !cop.forward;
     cop.t = 1 - cop.t;
     cop.speed *= COP_TURN_KEPT;
