@@ -186,6 +186,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Blank in tests otherwise, and `hudstyle.test.ts` reads the menus' copy of the
+    // HUD's colours out of it.
+    css: { include: [/style\.css/] },
     // A save now survives within a process (#101), which is right for a tab
     // and wrong for a test runner. This gives every test a fresh one.
     setupFiles: ['./src/test-setup.ts'],

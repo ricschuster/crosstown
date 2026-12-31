@@ -201,6 +201,16 @@ the street sees a car on the freeway under the ground, and nothing in a tunnel
 sees out - `underground()` in `citypolice.ts` has why it asks about the
 freeway only.
 
+**The HUD and the menus are one design** (issue #586). `scene/hudstyle.ts` holds
+the colours, the type sizes, the angled panel and the spacing, and the top of
+`style.css` mirrors them as custom properties for the menus;
+`hudstyle.test.ts` fails when the two differ. Everything read over the city is
+on a panel, because the sky behind it is white at noon. Down the middle there
+are three stacks (`fromTop`, `fromMiddle`, `fromFoot`): a message asks for the
+next free place and never names a height, since fixed heights printed
+ROADBLOCK AHEAD through HEAT LEVEL 4. A state shown in a colour also has a word
+or a number.
+
 **Every map goes through `scene/mapping.ts`** (a playtest, after #182). One
 conversion (`toMap`) for the minimap, the full map and `npm run city`, because
 three maps that disagree about which way is up are worth less than any one of
