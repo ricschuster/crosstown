@@ -75,6 +75,23 @@ export function makeCar(color: string, cop = false, style: CarBody = 'coupe'): T
     // On the roof the shape actually has, over the foot `carshape` stands it on.
     bar.position.set(0, parts.roof + BODY_W * 0.062, parts.roofAt);
     car.add(bar);
+    // The lights washing over the road round the car, after dark (#585). A
+    // decal, as every other pool of light here is: ten cruisers, ten quads.
+    const wash = new THREE.Mesh(
+      new THREE.PlaneGeometry(BODY_W * 5.5, BODY_L * 3.4).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        map: lampGlowTexture(),
+        color: '#000000',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    wash.name = 'siren-wash';
+    wash.position.y = 7;
+    wash.visible = false;
+    car.add(wash);
   }
 
   // Unlit, both ends (#221): a lens reads as lit because it is brighter than
@@ -222,7 +239,9 @@ function addGlows(car: THREE.Group): THREE.Group {
   beam.name = 'beam';
   // Just off the deck, ahead of the nose. Any higher and it floats over a
   // kerb; any lower and it z-fights the road it is lighting.
-  beam.position.set(0, 6, BODY_L * 1.9);
+  // Far enough ahead that the pool begins at the nose: centred any nearer, the
+  // car stood in a puddle of its own light.
+  beam.position.set(0, 6, BODY_L * 3.1);
   beam.scale.set(BODY_W * 3.6, 1, BODY_L * 5.5);
   beam.castShadow = false;
   beam.receiveShadow = false;
@@ -326,6 +345,12 @@ export class CarPool {
         material.opacity = lit * 0.30;
         beam.visible = lit > 0.02;
       }
+      const wash = car.getObjectByName('siren-wash') as THREE.Mesh | undefined;
+      if (wash) {
+        // Black on a patrol, whose lights are off: `flashLightbars`.
+        (wash.material as THREE.MeshBasicMaterial).opacity = lit * 0.75;
+        wash.visible = lit > 0.02;
+      }
       setHalos(car, lit);
       for (const part of car.children) {
         if (part.name !== 'headlight') continue;
@@ -346,7 +371,12 @@ export class CarPool {
    */
   flashLightbars(phase: number, from = 0): void {
     const blue = Math.floor(phase * 6) % 2 === 0;
-    for (let i = from; i < this.placed.length; i++) {
+    for (let i = 0; i < this.placed.length; i++) {
+      // What the lights throw on the road around the car (#585): nothing, for
+      // one that is only on patrol. Pooled cars change role, so it is said.
+      const wash = this.placed[i].getObjectByName('siren-wash') as THREE.Mesh | undefined;
+      if (wash) (wash.material as THREE.MeshBasicMaterial).color.set(i < from ? '#000000' : blue ? '#2f5cff' : '#ff2a20');
+      if (i < from) continue;
       const bar = this.placed[i].getObjectByName('lightbar') as
         THREE.Mesh | undefined;
       if (bar)

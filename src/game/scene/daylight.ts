@@ -21,6 +21,9 @@
  * cannot see is not a time of day, it is a fault. The fill carries almost all
  * of it - a hard moon would throw the same hard shadows as the sun and read as
  * a badly lit afternoon.
+ *
+ * The bounce at night is warm (#585): it is street lighting coming back up off
+ * the road, and the only thing that lights a wall between two lamps.
  */
 export interface Daylight {
   /** Directional sun: colour, strength, and where it is in the sky. */
@@ -53,8 +56,8 @@ const KEYS: Key[] = [
     sunHeight: 0.5,
     sunBearing: 2.6,
     fill: '#4d5f8a',
-    bounce: '#2b303c',
-    fillStrength: 1.5,
+    bounce: '#5c4a3a',
+    fillStrength: 1.75,
     skyTop: '#080f22',
     haze: '#16203a',
     lamps: 1,
@@ -149,8 +152,8 @@ const KEYS: Key[] = [
     sunHeight: 0.3,
     sunBearing: -2,
     fill: '#526488',
-    bounce: '#2d323e',
-    fillStrength: 1.5,
+    bounce: '#5c4a3a',
+    fillStrength: 1.7,
     skyTop: '#0b1a34',
     haze: '#2a3048',
     lamps: 1,
@@ -162,8 +165,8 @@ const KEYS: Key[] = [
     sunHeight: 0.5,
     sunBearing: 2.6,
     fill: '#4d5f8a',
-    bounce: '#2b303c',
-    fillStrength: 1.5,
+    bounce: '#5c4a3a',
+    fillStrength: 1.75,
     skyTop: '#080f22',
     haze: '#16203a',
     lamps: 1,

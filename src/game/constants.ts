@@ -1198,7 +1198,7 @@ export const LAMP_SPACING = m(32);
  */
 export const LAMP_REACH = 2.2 * UNITS_PER_METRE;
 /** How wide the pool of light under a lamp is at night (#180). */
-export const LAMP_GLOW = 10 * UNITS_PER_METRE;
+export const LAMP_GLOW = 16 * UNITS_PER_METRE;
 export const LAMP_KERB_GAP = m(1.2);
 export const SIGN_KERB_GAP = m(1.6);
 export const BARRIER_SPACING = m(6);
