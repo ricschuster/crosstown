@@ -236,3 +236,26 @@ describe('the police radio', () => {
     expect(radio.recent.map((line) => line.text).join(' ').toLowerCase()).toMatch(/tunnel|underground/);
   });
 });
+
+describe('the radio after a bust', () => {
+  it('stops talking about the chase, and does not call it an escape', () => {
+    const radio = new Radio();
+    const chase = { ...quiet(), state: 'pursuit', cops: 3 };
+    hold(radio, quiet());
+    hold(radio, chase, 0.1);
+    // A pile of news in the last second, none of it said yet.
+    hold(radio, { ...chase, cops: 5, level: 4, roadblocks: 1 }, 0.1);
+    const heard: string[] = [];
+    const listen = (report: PursuitReport) => {
+      for (let t = 0; t < 12; t += STEP) {
+        radio.update(STEP, report);
+        const last = radio.recent[radio.recent.length - 1]?.text;
+        if (last && last !== heard[heard.length - 1]) heard.push(last);
+      }
+    };
+    listen({ ...chase, cops: 5, level: 4, roadblocks: 1, busted: true });
+    listen(quiet());
+    expect(heard.slice(1)).toHaveLength(1);
+    expect(heard[1]).toMatch(/stopped|have them/);
+  });
+});

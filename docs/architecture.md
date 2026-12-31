@@ -222,6 +222,18 @@ them. Its own doc comment has the arithmetic and the history; `mapview.test.ts`
 settles it by projecting a point through an actual camera rather than by
 reasoning about it.
 
+**Nothing stands between the player and the road** (a pursuit watched live).
+The police live exactly where a chase camera does, so at speed it rode inside a
+cruiser. `scene/crowd.ts` says how solid to draw a car that is in the line of
+sight, stands a cruiser beside the car it is stopping rather than in it, and
+reads a brake pedal off a falling speed. All of it is the picture's: the sim
+still has the cars where it has them.
+
+**A shader is compiled behind the loading screen** - `CityView.warm`, which
+draws one of everything a drive brings on later in the first frame. A new kind
+of thing in the scene is covered if it is in the scene by then; one made during
+play costs a hitch the first time it is seen.
+
 **The maps only show what you have found** (a playtest). `Collectibles.known`
 and `Garage.seen` fill in as you drive past things, and both are saved. A map
 that knows where all ninety billboards are from the first second of a new save
