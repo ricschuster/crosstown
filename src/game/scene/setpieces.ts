@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { InstanceCuller, type CullView } from './instanceculler';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIRCRAFT_GROWN, HAUL_TRUCK_GROWN, UNITS_PER_METRE } from '../constants';
 import type { SetPiece, SetPieceKind } from '../city/types';
@@ -1663,6 +1664,7 @@ const autumnTree = (angle: number) => (((Math.sin(angle * 78.233) * 12543.531) %
 
 export class CitySetPieces {
   readonly meshes: THREE.InstancedMesh[] = [];
+  private readonly cullers: InstanceCuller[] = [];
   private readonly owned: (THREE.BufferGeometry | THREE.Material)[] = [];
 
   constructor(pieces: readonly SetPiece[], options: { photo?: boolean; leaves?: boolean; kit?: boolean } = {}) {
@@ -1734,10 +1736,18 @@ export class CitySetPieces {
           }
           mesh.instanceMatrix.needsUpdate = true;
           mesh.computeBoundingSphere();
+          // The culler owns `castShadow` from here; the view must not reset it.
+          mesh.userData.shadowFlagged = mesh.userData.culled = true;
+          this.cullers.push(new InstanceCuller(mesh));
           this.meshes.push(mesh);
         }
       }
     }
+  }
+
+  /** Draw only what this view can see. */
+  cull(view: CullView): void {
+    for (const culler of this.cullers) culler.update(view);
   }
 
   dispose(): void {

@@ -189,6 +189,8 @@ paragraph there and a line here, in the same PR.
 - Post-processing goes through the renderer, not `EffectComposer` (#75) -
   `scene/cityview.ts`
 - The fill light does not reflect in anything (#653) - `scene/lightmodel.ts`
+- Quality is a table and `high` is the approved look - `scene/quality.ts`,
+  `scene/instanceculler.ts`, `node tools/qualitytime.mjs`
 - `?renderer=city` (`&view=...`), `?look=...` (look-development switches,
   #579) and `?debug` are the only query strings; keep the README's list current. In dev, `globalThis.crosstown` exposes the sim
   for `cityshot`; its gotchas are in docs/architecture.md
