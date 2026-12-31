@@ -4409,7 +4409,9 @@ describe('a runner and the police', () => {
   const running = () => {
     const world = new CityWorld(undefined, { traffic: false, police: false });
     expect(world.claim.begin(RIVALS[0], world)).toBe(true);
-    world.step(STEP, NONE);
+    // Up to speed first: they pull away like a car now, not from nought to
+    // flat out in a step.
+    drive(world, 12, NONE);
     return { world, runner: world.claim.runner! };
   };
   /** A barrier straight across the runner's road, where it is now. */

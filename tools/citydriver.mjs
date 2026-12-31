@@ -778,7 +778,7 @@ export function driveRoute(
   world,
   route,
   K,
-  { seconds = 240, none, hold = () => ({}), lane = DRIVER_LANE, skill = 1, seed = 1 } = {},
+  { seconds = 240, none, hold = () => ({}), lane = DRIVER_LANE, skill = 1, seed = 1, place = true, until = () => false } = {},
 ) {
   const driver = routeDriver(route, K, { lane, skill, seed });
   const fault = faults(skill);
@@ -831,11 +831,15 @@ export function driveRoute(
   const start = driver.at(0);
   const facing = driver.at(400);
 
-  world.x = start.x;
-  world.z = start.z;
-  world.y = 0;
-  world.heading = Math.atan2(facing.x - start.x, facing.z - start.z);
-  world.speed = 0;
+  // `place: false` drives on from wherever the car already is, for a tool that
+  // plays a whole game and may not teleport between its events.
+  if (place) {
+    world.x = start.x;
+    world.z = start.z;
+    world.y = 0;
+    world.heading = Math.atan2(facing.x - start.x, facing.z - start.z);
+    world.speed = 0;
+  }
 
   let along = 0;
   let covered = 0;
@@ -848,7 +852,7 @@ export function driveRoute(
   let lastCovered = 0;
   /** Which way the current three-point turn is winding. 0 when not stuck. */
   let escape = 0;
-  let moved = false;
+  let moved = !place;
   let sinceHit = 1;
   /** Whether confirm went down last step, so the next one is a fresh press. */
   let pressedConfirm = false;
@@ -865,7 +869,7 @@ export function driveRoute(
   let passes = 0;
 
   const trace = process.env.TRACE === route.name;
-  for (let t = 0; t < seconds && covered < driver.length; t += K.STEP) {
+  for (let t = 0; t < seconds && covered < driver.length && !until(world); t += K.STEP) {
     // Take the reset the game is offering (#179), wherever the driver happens
     // to be in its own logic. Two things about this are easy to get wrong and
     // both were.

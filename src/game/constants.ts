@@ -2755,8 +2755,20 @@ export const CLAIM_TIME = 90;
 export const CLAIM_LOSE_RANGE = m(400);
 /** How much tougher their car is than a police cruiser. It is the prize. */
 export const CLAIM_TOUGHNESS = 2.6;
-/** Their pace, as a fraction of *your* top speed. Always under 1. */
-export const CLAIM_SPEED = 0.9;
+/**
+ * Their pace on a straight, as a fraction of *your* top speed. Always under 1.
+ *
+ * About what a person averages. It was 0.9 through everything, right angles and the quarry's switchbacks
+ * included, where a person holds about 0.6 of top round a whole race (#347):
+ * nobody who did not wreck them in the first few seconds ever saw them again,
+ * and the ladder could not be climbed. Now they brake for a bend like a car
+ * (`CLAIM_CORNER`), and this is only what they reach between two of them.
+ */
+export const CLAIM_SPEED = 0.55;
+/** The slowest a bend makes them, as a fraction of your top speed. */
+export const CLAIM_CORNER = 0.18;
+/** How far up the road from you they start. Enough to see them go. */
+export const CLAIM_START_GAP = m(25);
 /** How much heat a ladder rival brings with them. They draw the police too. */
 export const CLAIM_HEAT = 0.45;
 /**

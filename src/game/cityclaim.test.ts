@@ -10,6 +10,7 @@ import {
   CLAIM_LOSE_RANGE,
   CLAIM_RESULT_HOLD,
   CAR_RADIUS,
+  UNITS_PER_METRE,
   REFERENCE_TOP_SPEED,
 } from './constants';
 
@@ -182,5 +183,26 @@ describe('running one down', () => {
     expect(claim.state).toBe('lost');
     for (let t = 0; t < CLAIM_RESULT_HOLD + 1; t += STEP) claim.update(STEP, at, MAX);
     expect(claim.state).toBe('idle');
+  });
+
+  // The two halves of why the ladder could not be climbed: a runner that
+  // started mid-road, out of sight, and took right angles at 0.9 of your top.
+  it('starts beside you on a long road, and brakes for a bend', () => {
+    const road = city.roads.filter((r) => r.length > 150 * UNITS_PER_METRE)[0];
+    const a = city.nodes[road.a];
+    const at = { x: a.pos.x, z: a.pos.z, y: a.y, heading: 0, speed: 0 };
+    const claim = new CityClaim(city, grid);
+    expect(claim.begin(RIVALS[0], at, road)).toBe(true);
+    const runner = claim.runner!;
+    expect(Math.hypot(runner.x - at.x, runner.z - at.z)).toBeLessThan(60 * UNITS_PER_METRE);
+
+    let slowest = Infinity;
+    for (let t = 0; t < 80 && claim.runner; t += STEP) {
+      // Kept in reach, or the clock runs out before they meet a corner.
+      const near = { ...at, x: claim.runner.x + 80 * UNITS_PER_METRE, z: claim.runner.z };
+      claim.update(STEP, near, REFERENCE_TOP_SPEED);
+      if (t > 8 && claim.runner) slowest = Math.min(slowest, claim.runner.speed);
+    }
+    expect(slowest).toBeLessThan(REFERENCE_TOP_SPEED * CLAIM_SPEED * 0.95);
   });
 });
