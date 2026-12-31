@@ -14,11 +14,16 @@ import { UNITS_PER_METRE } from '../constants';
  * is stored in the world. The wrap is the whole algorithm; it is in `wrapAround`
  * so it can be tested without a renderer.
  */
-const COUNT = 600;
+const COUNT = 360;
 /** Half the box's side, in metres. */
 const REACH = 18;
-/** How strongly a mote catches the light, at full sun. */
-const BRIGHTNESS = 0.55;
+/**
+ * How strongly a mote catches the light, at full sun. At 0.55 and four times
+ * the size the motes read as snow, or as dirt on the lens.
+ */
+const BRIGHTNESS = 0.3;
+/** Metres: a mote nearer than this is not drawn, and is faint up to twice it. */
+const NEAREST = 5;
 
 /** `v` brought back into `centre +- reach` by whole boxes. */
 export function wrapAround(v: number, centre: number, reach: number): number {
@@ -73,7 +78,7 @@ export class AirDust {
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     this.material = new THREE.PointsMaterial({
       color: '#fff2d6',
-      size: 0.16 * UNITS_PER_METRE,
+      size: 0.05 * UNITS_PER_METRE,
       sizeAttenuation: true,
       map: this.map ?? undefined,
       transparent: true,
@@ -81,12 +86,22 @@ export class AirDust {
       depthWrite: false,
       fog: true,
     });
+    // A mote next to the lens is a white blob, so those fade out as they near it.
+    this.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', 'varying float vNear;\nvoid main() {')
+        .replace('#include <fog_vertex>', `#include <fog_vertex>
+          vNear = smoothstep(${(NEAREST * UNITS_PER_METRE).toFixed(1)}, ${(NEAREST * 2 * UNITS_PER_METRE).toFixed(1)}, -mvPosition.z);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'varying float vNear;\nvoid main() {')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a *= vNear;\n#include <opaque_fragment>');
+    };
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.name = 'air-dust';
     this.points.frustumCulled = false;
   }
 
-  /** Move the motes and re-centre the box on `camera`; `sun` is 0..1 (night is dark and dust is not lit). */
+  /** Move the motes and re-centre the box on `camera`; `sun` is the sun's intensity. */
   update(dt: number, camera: THREE.Vector3, sun: number): void {
     this.clock += dt;
     const reach = REACH * UNITS_PER_METRE;
@@ -106,7 +121,8 @@ export class AirDust {
       p[i * 3 + 2] = z;
     }
     this.geometry.attributes.position.needsUpdate = true;
-    this.material.opacity = BRIGHTNESS * Math.min(1, Math.max(0, sun));
+    // The moon is near 0.9 on the same scale, and dust is not lit by it.
+    this.material.opacity = BRIGHTNESS * Math.min(1, Math.max(0, (sun - 1) / 2));
   }
 
   dispose(): void {
