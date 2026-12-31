@@ -32,6 +32,8 @@ export interface LessonSnapshot {
   boosting: boolean;
   /** Somewhere has been picked, and the line on the road leads to it. */
   guided: boolean;
+  /** That line starts behind the car. */
+  lineBehind: boolean;
   /** Parked where ENTER starts an event. */
   atStart: boolean;
   /** In an event, or lining up for one. */
@@ -52,6 +54,8 @@ export class Lessons {
   private driven = 0;
   private steered = false;
   private boosted = 0;
+  /** A menu is over the line, so it is not being read and its time waits. */
+  covered = false;
   private mapOpen = false;
   private shown = 0;
   private quiet = 0;
@@ -99,7 +103,7 @@ export class Lessons {
       if (this.quiet < LESSON_GAP) return;
       this.current = next;
     }
-    this.shown += dt;
+    if (!this.covered && !this.mapOpen) this.shown += dt;
     if (this.shown >= LESSON_PATIENCE) this.finish(next);
   }
 
@@ -121,11 +125,12 @@ export class Lessons {
         if (this.now?.atStart) {
           return `This is a start line. ${controlName('confirm')} begins the event, or just drive on.`;
         }
+        if (this.now?.guided && this.now.lineBehind) return 'The line to the event starts behind you. Turn round.';
         if (this.now?.guided) return 'Follow the line on the road. It ends where the event starts.';
-        if (pad) return 'D-pad right, then RACES: pick an event and a line on the road leads you there.';
+        if (pad) return 'D-pad right, then RACES: pick an event and set it as the destination. A line leads you there.';
         return touch
-          ? 'MENU, then RACES: pick an event and a line on the road leads you there.'
-          : 'Press L, choose RACES with I and K, then L to pick an event. A line leads you there.';
+          ? 'MENU, then RACES: pick an event and set it as the destination. A line leads you there.'
+          : 'Press L for the menu, L again for RACES, pick with I and K, then L twice. A line leads you there.';
       default:
         return null;
     }

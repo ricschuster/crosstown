@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CityWorld } from './cityworld';
 import { kestrelBay } from './city/index';
-import { guideLeft, guidePath } from './guide';
+import { guideBehind, guideLeft, guidePath } from './guide';
 import { CITY_COUNTDOWN, GUIDE_AHEAD, GUIDE_STEP, UNITS_PER_METRE } from './constants';
 
 const M = UNITS_PER_METRE;
@@ -15,6 +15,26 @@ describe('the way ahead', () => {
   it('is nothing with no race and nowhere to go', () => {
     const world = new CityWorld(city, { traffic: false, police: false });
     expect(guidePath(world)).toEqual([]);
+  });
+
+  it('leads all the way to the start line, and says when it starts behind you', () => {
+    const world = new CityWorld(city, { traffic: false, police: false });
+    // From where a new game starts: near enough to this one to have been
+    // counted as there already.
+    const start = city.routes.find((r) => r.name === 'Marrow Field Run')!.start;
+    expect(world.atStartLine).toBeNull();
+    expect(Math.hypot(start.x - world.x, start.z - world.z)).toBeLessThan(220 * M);
+    world.aimAt({ x: start.x, z: start.z, label: 'there' });
+    for (let t = 0; t < 5; t += 1 / 60) world.step(1 / 60, NONE);
+    expect(world.marker).not.toBeNull();
+    const behind = guideBehind(world);
+    world.heading += Math.PI;
+    expect(guideBehind(world)).toBe(!behind);
+    world.x = start.x;
+    world.z = start.z;
+    world.step(1 / 60, NONE);
+    expect(world.atStartLine).not.toBeNull();
+    expect(world.marker).toBeNull();
   });
 
   it('follows the race route from the car, for the length the line runs', () => {

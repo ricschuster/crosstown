@@ -2417,6 +2417,8 @@ export const COLLECTIBLE_HINT_RANGE = m(300);
  */
 export const MARKER_STRAY = m(220);
 export const MARKER_REDRAW = 2;
+/** Slower than this on a start line, you have arrived rather than overshot. */
+export const MARKER_ARRIVED_SPEED = kmh(40);
 
 /**
  * Street Finds (#67).
@@ -2546,6 +2548,12 @@ export const CHECKPOINT_RANGE = m(26);
 export const CHECKPOINT_SPACING = m(220);
 /** Seconds of 3-2-1 before a city race goes. */
 export const CITY_COUNTDOWN = 3;
+/**
+ * How far round a start line the street is cleared. Traffic stands still until
+ * the lights go, so whoever was turning through the car on the line stayed
+ * there, and a first race could open on the inside of somebody's roof.
+ */
+export const START_CLEAR = m(120);
 /** How long the result banner holds before control comes back. */
 export const CITY_RESULT_HOLD = 5;
 

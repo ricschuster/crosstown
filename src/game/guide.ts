@@ -54,6 +54,20 @@ export function guidePath(world: CityWorld): Vec2[] {
 }
 
 /**
+ * Whether the way to the marker starts behind the car. Picked from a menu, it
+ * is as likely to as not, and a line you are facing away from looks exactly
+ * like no line at all.
+ */
+export function guideBehind(world: CityWorld): boolean {
+  const path = world.markerPath;
+  if (path.length < 2) return false;
+  const { best } = nearestOn(path, world);
+  const dx = path[best + 1].x - path[best].x;
+  const dz = path[best + 1].z - path[best].z;
+  return dx * Math.sin(world.heading) + dz * Math.cos(world.heading) < 0;
+}
+
+/**
  * How far is left to go, along the road, in world units: to the finish in a
  * race, or to wherever the Quick Menu pointed you. `null` when there is
  * neither. Along the route rather than as the crow flies, because across a

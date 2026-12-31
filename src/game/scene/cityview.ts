@@ -1521,6 +1521,7 @@ export class CityView {
       }
     }
 
+    world.lessons.covered = this.wheel.open;
     if (this.hud) this.hud.wheel = this.wheel.open ? this.wheel : null;
   }
 

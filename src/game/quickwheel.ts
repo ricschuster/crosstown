@@ -16,7 +16,7 @@ import { difficultyLabel } from './rivals';
  *
  * Laid out and driven the way the reference game's in-drive menu is, read off
  * the recording (#420): a path you walk down rather than a list you read. The
- * top level is RACES, CUSTOMIZE CAR, CHANGE CAR and MOST WANTED, plus PLACES,
+ * top level is RACES, CUSTOMIZE CAR, CHANGE CAR and RIVALS, plus PLACES,
  * which is ours: the reference has no repair shops to go to. It is navigated
  * like a D-pad - right opens, goes deeper and *selects* (the recording's
  * prompt is SELECT MOD beside the pad's right arrow), left goes back and in
@@ -42,7 +42,7 @@ export const BRANCH_TITLES: Record<WheelBranch, string> = {
   races: 'RACES',
   mods: 'CUSTOMIZE CAR',
   cars: 'CHANGE CAR',
-  rival: 'MOST WANTED',
+  rival: 'RIVALS',
   places: 'PLACES',
 };
 
@@ -154,7 +154,10 @@ export class QuickWheel {
     // city with a river in it points at plenty of places you cannot reach
     // from where you are standing.
     world.aimAt(this.chosen);
-    this.depth = 1;
+    // Out of the way: what matters now is the line on the road, and the list
+    // stood over the left third of it until somebody found the key for back.
+    this.open = false;
+    this.depth = 0;
     return true;
   }
 
@@ -342,7 +345,7 @@ export class QuickWheel {
 
   /**
    * The places on the current branch. RACES is the start lines and the
-   * ambushes; MOST WANTED is the next rival's line, or what stands between you
+   * ambushes; RIVALS is the next rival's line, or what stands between you
    * and it; PLACES is the workshops. Nearest first within a branch: it is used
    * at speed, and the thing you want is almost always the one you could still
    * get to.
