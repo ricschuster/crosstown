@@ -3,11 +3,13 @@ import { CityClaim } from './cityclaim';
 import { CityGrid, roadHeightAt } from './city/grid';
 import { kestrelBay } from './city/index';
 import { CARS, carById } from './cars';
-import { RIVALS } from './rivals';
+import { RIVALS, type Rival } from './rivals';
+import type { Rammer } from './impact';
 import {
   CLAIM_TIME,
   CLAIM_SPEED,
   CLAIM_LOSE_RANGE,
+  CLAIM_HIT_GAP,
   CLAIM_RESULT_HOLD,
   CAR_RADIUS,
   UNITS_PER_METRE,
@@ -204,5 +206,78 @@ describe('running one down', () => {
       if (t > 8 && claim.runner) slowest = Math.min(slowest, claim.runner.speed);
     }
     expect(slowest).toBeLessThan(REFERENCE_TOP_SPEED * CLAIM_SPEED * 0.95);
+  });
+
+  /** On their bumper, closing as hard as the car can. */
+  const ram = (runner: Rammer): Rammer => ({
+    x: runner.x - Math.sin(runner.heading) * CAR_RADIUS,
+    z: runner.z - Math.cos(runner.heading) * CAR_RADIUS,
+    y: runner.y,
+    heading: runner.heading,
+    speed: MAX,
+  });
+
+  it('keeps what they took for the next go at the same rival, and only them', () => {
+    const claim = new CityClaim(city, grid);
+    const at = somewhere();
+    claim.begin(RIVALS[2], at);
+    claim.update(STEP, ram(claim.runner!), MAX);
+    const dent = claim.damage;
+    expect(claim.justHit).toBe(true);
+    expect(dent).toBeGreaterThan(0);
+    for (let t = 0; t < CLAIM_TIME * 2 && claim.state === 'running'; t += STEP) claim.update(STEP, at, MAX);
+    expect(claim.state).toBe('lost');
+
+    claim.begin(RIVALS[2], at);
+    expect(claim.damage).toBe(dent);
+    claim.begin(RIVALS[3], at);
+    expect(claim.damage).toBe(0);
+  });
+
+  it('is one hit a shunt, and a better rival gives less for it', () => {
+    const dent = (rival: Rival) => {
+      const claim = new CityClaim(city, grid);
+      claim.begin(rival, somewhere());
+      for (let t = 0; t < CLAIM_HIT_GAP * 0.9; t += STEP) claim.update(STEP, ram(claim.runner!), MAX);
+      return claim.damage;
+    };
+    const easy = dent(RIVALS[0]);
+    expect(easy).toBeLessThan(0.5);
+    expect(dent(RIVALS[RIVALS.length - 1])).toBeLessThan(easy);
+  });
+
+  it('gives time back for a hit, and slows with what it has taken', () => {
+    const pace = (damage: number) => {
+      const claim = new CityClaim(city, grid);
+      const at = somewhere();
+      claim.begin(RIVALS[0], at);
+      claim.runner!.damage = damage;
+      let most = 0;
+      for (let t = 0; t < 8; t += STEP) {
+        claim.update(STEP, { ...at, x: claim.runner!.x + 80 * UNITS_PER_METRE, z: claim.runner!.z }, MAX);
+        most = Math.max(most, claim.runner!.speed);
+      }
+      const before = claim.left;
+      claim.update(STEP, ram(claim.runner!), MAX);
+      expect(claim.left).toBeGreaterThan(before);
+      return most;
+    };
+    expect(pace(0.8)).toBeLessThan(pace(0) * 0.8);
+  });
+
+  // Level with you at the flag, which side of them you were on decided it, and
+  // half the time they set off back the way the race had come.
+  it('runs on the way you were both going', () => {
+    const road = city.roads.filter((r) => r.length > 150 * UNITS_PER_METRE)[0];
+    const [a, b] = [city.nodes[road.a], city.nodes[road.b]];
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const heading = Math.atan2(to.pos.x - from.pos.x, to.pos.z - from.pos.z);
+      const at = {
+        x: (a.pos.x + b.pos.x) / 2, z: (a.pos.z + b.pos.z) / 2, y: (a.y + b.y) / 2, heading, speed: MAX * 0.6,
+      };
+      const claim = new CityClaim(city, grid);
+      claim.begin(RIVALS[0], at, road);
+      expect(Math.cos(claim.runner!.heading - heading)).toBeGreaterThan(0.9);
+    }
   });
 });
