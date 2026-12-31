@@ -4,7 +4,6 @@ import { carParts } from './carshape';
 import { makeCar } from './cars';
 
 const WIDTH = 650;
-const ASPECT = 0.7;
 
 /** The world-space box of a mesh, with its own position applied. */
 function boxOf(mesh: THREE.Mesh): THREE.Box3 {
@@ -14,7 +13,7 @@ function boxOf(mesh: THREE.Mesh): THREE.Box3 {
 
 describe('the shape of a car', () => {
   it('stands on its wheels', () => {
-    const { body, wheels } = carParts(WIDTH, ASPECT);
+    const { body, wheels } = carParts(WIDTH);
     for (const wheel of wheels) {
       const box = boxOf(wheel);
       // Touching the road, not floating over it and not sunk into it.
@@ -27,7 +26,7 @@ describe('the shape of a car', () => {
   });
 
   it('keeps its wheels under its body', () => {
-    const { body, wheels } = carParts(WIDTH, ASPECT);
+    const { body, wheels } = carParts(WIDTH);
     const half = boxOf(body).max.x;
     for (const wheel of wheels) {
       const box = boxOf(wheel);
@@ -38,7 +37,7 @@ describe('the shape of a car', () => {
   });
 
   it('is a wedge, nose down', () => {
-    const { body, length } = carParts(WIDTH, ASPECT);
+    const { body, length } = carParts(WIDTH);
     const pos = body.geometry.attributes.position as THREE.BufferAttribute;
     let nose = -Infinity;
     let tail = -Infinity;
@@ -53,7 +52,7 @@ describe('the shape of a car', () => {
   });
 
   it('puts the glass above the body and inside it', () => {
-    const { body, glass, floor, height } = carParts(WIDTH, ASPECT);
+    const { body, glass, floor, height } = carParts(WIDTH);
     const b = boxOf(body);
     const g = boxOf(glass);
     expect(g.max.y).toBeGreaterThan(floor + height);
@@ -64,7 +63,7 @@ describe('the shape of a car', () => {
 
   it('is solid: every shape has faces pointing out of it', () => {
     for (const style of ['coupe', 'hatch', 'saloon', 'roadster', 'frame', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const) {
-      const { body, glass } = carParts(WIDTH, ASPECT, style);
+      const { body, glass } = carParts(WIDTH, style);
       for (const mesh of [body, glass]) {
         const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
         const nor = mesh.geometry.attributes.normal as THREE.BufferAttribute;
@@ -82,13 +81,13 @@ describe('the shape of a car', () => {
   it('keeps every tyre under its own bodywork', () => {
     // A low shape with a big wheel is a tyre standing out of the bonnet.
     for (const style of ['coupe', 'hatch', 'saloon', 'roadster', 'cobra', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const) {
-      const { wheels, floor, height } = carParts(WIDTH, ASPECT, style);
+      const { wheels, floor, height } = carParts(WIDTH, style);
       for (const wheel of wheels) expect(boxOf(wheel).max.y, style).toBeLessThan(floor + height * 0.8);
     }
   });
 
   it('keeps every extra on the car', () => {
-    const { body, extras, length, width } = carParts(WIDTH, ASPECT);
+    const { body, extras, length, width } = carParts(WIDTH);
     const car = boxOf(body);
     for (const extra of extras) {
       const box = boxOf(extra);
@@ -101,8 +100,8 @@ describe('the shape of a car', () => {
   });
 
   it('scales entirely off its width', () => {
-    const small = carParts(100, ASPECT);
-    const big = carParts(400, ASPECT);
+    const small = carParts(100);
+    const big = carParts(400);
     expect(big.length / small.length).toBeCloseTo(4, 6);
     expect(boxOf(big.body).max.y / boxOf(small.body).max.y).toBeCloseTo(4, 6);
   });

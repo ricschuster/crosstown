@@ -27,7 +27,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width, height } });
 page.on('pageerror', (err) => console.error(`  page error: ${err.message}`));
-await page.goto(`http://localhost:${server.httpServer.address().port}/`);
+await page.goto(`http://localhost:${server.httpServer.address().port}/?debug`);
 await page.waitForFunction(() => globalThis.crosstown?.view?.director?.mode === 'chase', undefined, { timeout: 120000 });
 
 console.log('shot       level     calls   Mtri   frame ms   gpu ms');

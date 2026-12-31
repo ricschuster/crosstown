@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAR_WIDTH_WORLD, CAR_ASPECT } from '../constants';
+import { CAR_WIDTH_WORLD } from '../constants';
 import { carParts, CAR_PAINT } from './carshape';
 import type { CarBody } from '../cars';
 import type { CopKind } from '../constants';
@@ -39,10 +39,7 @@ export function trafficBody(car: object): CarBody {
   return body;
 }
 
-const STRIP_TAIL: ReadonlySet<CarBody> = new Set<CarBody>(['hyper', 'fastback', 'gt', 'wedge', 'viper', 'brute']);
-
 const BODY_W = CAR_WIDTH_WORLD;
-const BODY_H = CAR_WIDTH_WORLD * CAR_ASPECT * 0.62;
 const BODY_L = CAR_WIDTH_WORLD * 1.9;
 
 /**
@@ -63,72 +60,37 @@ export function makeCar(color: string, cop = false, style: CarBody = 'coupe'): T
     addLampHalos(car);
     return addGlows(car);
   }
-  const parts = carParts(BODY_W, CAR_ASPECT, style);
-  // The lights sit on the body this is, not the coupe's (#434).
-  const bodyH = parts.height;
-  const bodyL = parts.length;
-
-  const body = parts.body;
-  (body.material as THREE.MeshLambertMaterial).color.set(
+  const parts = carParts(BODY_W, style, cop);
+  (parts.body.material as THREE.MeshLambertMaterial).color.set(
     cop ? '#15171d' : color,
   );
-  car.add(body);
-  car.add(parts.glass);
-  for (const wheel of parts.wheels) car.add(wheel);
-  for (const extra of parts.extras) car.add(extra);
+  car.add(parts.body, parts.glass, ...parts.wheels, ...parts.extras);
 
   if (cop) {
-    // white door band, so a cop reads as a cop rather than a dark car
-    const band = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_W * 0.955, bodyH * 0.3, bodyL * 0.62),
-      new THREE.MeshLambertMaterial({ color: '#e9edf2' }),
-    );
-    // Over the doors, where the flank is full width: the ends round in.
-    band.position.y = parts.floor + bodyH * 0.4;
-    car.add(band);
-
     const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_W * 0.66, BODY_H * 0.22, BODY_L * 0.14),
+      new THREE.BoxGeometry(BODY_W * 0.5, BODY_W * 0.05, BODY_W * 0.11),
       new THREE.MeshBasicMaterial({ color: '#3b6bff' }),
     );
     bar.name = 'lightbar';
-    // On the roof the shape actually has, rather than at a height guessed
-    // from the body: the greenhouse is raked now and its top is not the top
-    // of a box.
-    bar.position.y = parts.roof + bodyH * 0.06;
+    // On the roof the shape actually has, over the foot `carshape` stands it on.
+    bar.position.set(0, parts.roof + BODY_W * 0.062, parts.roofAt);
     car.add(bar);
   }
 
+  // Unlit, both ends (#221): a lens reads as lit because it is brighter than
+  // the paint, not because the sun is on it. Both sides are one mesh, and the
+  // tail is named as an authored car's light bar is, so `setBrakeLights` works
+  // on every body.
+  parts.tailLights.name = 'tail_bar';
+  (parts.tailLights.material as THREE.MeshBasicMaterial).color.set(TAIL_RUNNING);
+  parts.headlights.name = 'headlight';
+  (parts.headlights.material as THREE.MeshBasicMaterial).color.set(HEADLIGHT_OFF);
+  car.add(parts.tailLights, parts.headlights);
   for (const side of [-1, 1]) {
-    const light = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_W * 0.17, bodyH * 0.2, bodyL * 0.04),
-      new THREE.MeshBasicMaterial({ color: '#ff4433' }),
-    );
-    light.position.set(side * BODY_W * 0.27, parts.floor + bodyH * 0.45, -bodyL * 0.49);
-    car.add(light);
-
-    // And the other end (#221). There were tail lights and no headlights, so
-    // an oncoming car at night was a dark shape with nothing at the front of
-    // it. Unlit material, like the tail lights: a lens reads as lit because it
-    // is brighter than the paint, not because the sun is on it.
-    const lamp = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_W * 0.17, bodyH * 0.18, bodyL * 0.04),
-      new THREE.MeshBasicMaterial({ color: HEADLIGHT_OFF }),
-    );
-    lamp.name = 'headlight';
-    lamp.position.set(side * BODY_W * 0.27, parts.floor + bodyH * 0.4, bodyL * 0.49);
-    car.add(lamp);
-  }
-
-  // A light bar across the tail joins the two lamps on the sporty shapes: from
-  // behind, which is the chase camera's whole view, it is the car's signature.
-  if (STRIP_TAIL.has(style)) {
-    const strip = new THREE.Mesh(
-      new THREE.BoxGeometry(BODY_W * 0.5, bodyH * 0.1, bodyL * 0.035),
-      new THREE.MeshBasicMaterial({ color: '#ff4a38' }),
-    );
-    strip.position.set(0, parts.floor + bodyH * 0.52, -bodyL * 0.49);
-    car.add(strip);
+    for (const head of [true, false]) {
+      const [x, y, z] = head ? parts.lamps.head : parts.lamps.tail;
+      addHalo(car, head, new THREE.Vector3(side * x, y, z), parts.lamps.size);
+    }
   }
 
   return addGlows(car);
@@ -143,33 +105,35 @@ export function makeCar(color: string, cop = false, style: CarBody = 'coupe'): T
  * street lamps' pools do (`lampGlowTexture`), and `setNight` fades it.
  */
 function addLampHalos(car: THREE.Group): void {
-  const map = lampGlowTexture();
   const lamps = car.children.filter((c) => c.name === 'headlight' || /^lamp_tail_[lr]$/.test(c.name));
   for (const lamp of lamps) {
     const geometry = (lamp as THREE.Mesh).geometry;
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
     const head = lamp.name === 'headlight';
-    const halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map,
-        color: head ? '#fff4dc' : '#ff2412',
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        fog: true,
-      }),
-    );
-    halo.name = 'halo';
-    halo.userData.strength = head ? 0.8 : 0.55;
-    halo.userData.tail = !head;
-    halo.position.copy(box.getCenter(new THREE.Vector3())).add(lamp.position);
-    const size = (box.max.x - box.min.x) * (head ? 1.9 : 1.6) + BODY_W * 0.04;
-    halo.scale.set(size, size * 0.7, 1);
-    halo.visible = false;
-    car.add(halo);
+    addHalo(car, head, box.getCenter(new THREE.Vector3()).add(lamp.position), (box.max.x - box.min.x) * (head ? 1.9 : 1.6) + BODY_W * 0.04);
   }
+}
+
+function addHalo(car: THREE.Group, head: boolean, at: THREE.Vector3, size: number): void {
+  const halo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: lampGlowTexture(),
+      color: head ? '#fff4dc' : '#ff2412',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: true,
+    }),
+  );
+  halo.name = 'halo';
+  halo.userData.strength = head ? 0.8 : 0.55;
+  halo.userData.tail = !head;
+  halo.position.copy(at);
+  halo.scale.set(size, size * 0.7, 1);
+  halo.visible = false;
+  car.add(halo);
 }
 
 /**
@@ -194,9 +158,8 @@ const TAIL_BRAKING = '#ff5a44';
 const BRAKE_HALO = 0.85;
 
 /**
- * Brake lights on an authored car: the lens brightens and the tail halos come
- * on, day or night. Read-only from the view's side, the sim never hears of it.
- * Procedural bodies have no named tail lamps and are left as they are.
+ * Brake lights: the lens brightens and the tail halos come on, day or night.
+ * Read-only from the view's side, the sim never hears of it.
  */
 export function setBrakeLights(car: THREE.Object3D, on: boolean): void {
   if (!!car.userData.brake === on) return;
