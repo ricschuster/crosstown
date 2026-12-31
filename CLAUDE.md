@@ -197,6 +197,8 @@ paragraph there and a line here, in the same PR.
 - `?renderer=city` (`&view=...`), `?look=...` (look-development switches,
   #579) and `?debug` are the only query strings; keep the README's list current. In dev, `globalThis.crosstown` exposes the sim
   for `cityshot`; its gotchas are in docs/architecture.md
+- The sound is heard, not told: `sound/ears.ts` reads the sim from outside, and
+  every sound is arithmetic in `sound/synth.ts` - `npm run soundcheck`
 - The service worker is generated, not written (#98) - `vite.config.ts`,
   `npm run pwa`
 

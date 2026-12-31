@@ -190,7 +190,8 @@ src/
     menu.ts          what those menus hold and what a press does, no DOM
     settings.ts      volume and graphics choices, and who hears about them
     lessons.ts       the first minutes, a line at a time
-    audio.ts         synthesized engine / siren / squelch (WebAudio)
+    audio.ts         plays the sound, all of it synthesized (WebAudio)
+    sound/           what there is to hear, what gear it is in, what it sounds like
     touch.ts         on-screen controls for mobile
     gamepad.ts       a gamepad, under the same names as the keys
     progress.ts      the save format, versioned and validated field by field

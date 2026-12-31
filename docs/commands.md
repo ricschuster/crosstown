@@ -28,6 +28,10 @@ Looking (every real bug in the city so far was found by looking, not by a test):
   `-- --terrain` is the land alone, `-- --seed N` another seed
 - `npm run cityshot` - the 3D city from fixed viewpoints, own server;
   `-- --view at --at x,z,heading` stands the car anywhere
+- `npm run soundcheck` - guard: the game's sound rendered offline and measured
+  (clipping, NaN, loudness, pitch against revs, silence when paused or muted,
+  voices let go); `-- --out <dir>` also writes a demo to listen to. It cannot
+  say whether anything sounds good
 - `npm run sketch` - a *drawing* of a candidate map, touching nothing in
   `src/`; the cheapest place to answer a question about the city's shape
 

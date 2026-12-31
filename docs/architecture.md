@@ -312,6 +312,16 @@ cooldown included, and during any event (`CityWorld.jumpRefused`).
 `garage.ts` have the reasoning - why parts live on the garage rather than on
 `CarProfile`, and why every mod is a *trade* rather than a flat upgrade.
 
+**The sound is heard, not told.** The sim has no idea there is any (ADR-0003):
+`sound/ears.ts` reads it once a frame from the outside and turns differences
+into events, so a car that was in the air and is not has landed.
+`sound/gears.ts` invents the gearbox the sim does not have, and nothing reads
+it back. `sound/synth.ts` is every sound as a pure function returning samples,
+with no WebAudio in it, so the tests can say a loop meets itself and nothing
+clips; `audio.ts` is the only file that plays anything. Its voices are made
+once and lent to the nearest cars, never made per car. Menu clicks are on a bus
+of their own, because a pause silences the game under them.
+
 **Pause is not the Quick Menu.** Escape or P, or hiding the tab, stops the
 world: `CityView.setMode('paused')` steps nothing, draws nothing new and hushes
 the sound. `menu.ts` is the state of those menus with no DOM and no key codes,
