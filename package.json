@@ -55,6 +55,7 @@
     "endings": "node tools/endings.mjs",
     "playthrough": "node tools/playtest.mjs",
     "chase": "node tools/chase.mjs",
+    "racebench": "node tools/racebench.mjs",
     "ladder": "node tools/ladder.mjs",
     "drivers": "node tools/drivers.mjs",
     "nitro": "node tools/nitro.mjs",

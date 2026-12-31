@@ -40,6 +40,7 @@ import {
   ROADBLOCK_SPACING,
   ROADBLOCK_FORGET,
   ROADBLOCK_ALIGN,
+  RACE_CHASE_RANGE,
   ROADBLOCK_MIN_WIDTH,
   ROADBLOCK_GAP,
   ROADBLOCK_GAP_CHANCE,
@@ -267,6 +268,14 @@ export class CityPolice {
   readonly spikes: SpikeStrip[] = [];
   /** 0..1. Rises while a cop is close, and drives the heat *level*. */
   heat = 0;
+  /**
+   * How far heat climbs just for being chased. 1 in free roam. A ladder race
+   * holds it at the level its rival called (`CityWorld.raceHeat`): left to
+   * climb, a two-minute race ended at level six whoever it was against.
+   */
+  heatCeiling = 1;
+  /** The fastest a unit goes once it is on your tail, in world units a second (`RACE_CHASE_PACE`). */
+  paceLimit = Infinity;
   busted = false;
   /** What a chase unit is heading for this step, before its kind's pace (#14). */
   private chaseSpeed = 0;
@@ -370,7 +379,10 @@ export class CityPolice {
       // pace would leave every corner at full speed while the car it is after
       // was still winding up, and "you can outrun them" would stop being true
       // everywhere except flat out on a straight. Same curve, a lower top.
-      const target = speed * COP_UNITS[cop.kind].pace;
+      const own = speed * COP_UNITS[cop.kind].pace;
+      // In a race they catch up like any unit and then sit behind you.
+      const held = cop.role === 'chase' && this.gapTo(cop, player) < RACE_CHASE_RANGE;
+      const target = held ? Math.min(own, this.paceLimit) : own;
       if (cop.speed < target) {
         const reach = Math.max(0.05, 1 - (cop.speed / maxSpeed) ** 2);
         cop.speed = Math.min(target, cop.speed + (REFERENCE_TOP_SPEED / ACCEL_TIME) * reach * dt);
@@ -755,7 +767,11 @@ export class CityPolice {
     // and an earlier version that only counted close contact left heat
     // oscillating around zero through a pursuit that never ended.
     const close = nearest < CITY_PURSUIT_RANGE;
-    this.heat = Math.min(1, this.heat + CITY_HEAT_RISE * dt * (close ? 1 : 0.5));
+    // Up to whatever the event running allows, and never down to it: heat
+    // brought in or provoked above the ceiling stays (`heatCeiling`).
+    if (this.heat < this.heatCeiling) {
+      this.heat = Math.min(this.heatCeiling, this.heat + CITY_HEAT_RISE * dt * (close ? 1 : 0.5));
+    }
 
     this.unseen = seen ? 0 : this.unseen + dt;
     if (this.unseen < LOSE_CONTACT_TIME) return;

@@ -529,6 +529,21 @@ describe.skipIf(!city.routes.some((route) => route.kind === 'circuit'))('the fie
     expect(covered(REFERENCE_TOP_SPEED * 0.8)).toBeLessThan(covered(REFERENCE_TOP_SPEED));
   });
 
+  // They used to be at full pace on the first step, 220 m gone before the car
+  // beside them had caught up.
+  it('leaves the line from rest, and settles at its pace', () => {
+    const race = new CityRace();
+    race.begin(circuit, RIVALS[9]);
+    const far = { x: 1e7, z: 1e7 };
+    while (race.state === 'countdown') race.update(STEP, far, REFERENCE_TOP_SPEED);
+    race.update(STEP, far, REFERENCE_TOP_SPEED);
+    expect(race.field[0].speed).toBeLessThan(REFERENCE_TOP_SPEED * 0.01);
+    for (let t = 0; t < 3; t += STEP) race.update(STEP, far, REFERENCE_TOP_SPEED);
+    expect(race.field[0].speed).toBeLessThan(REFERENCE_TOP_SPEED * 0.45);
+    for (let t = 0; t < 15; t += STEP) race.update(STEP, far, REFERENCE_TOP_SPEED);
+    expect(race.field[0].speed).toBeGreaterThan(REFERENCE_TOP_SPEED * 0.5);
+  });
+
   const route = city.routes.find((r) => r.kind === 'circuit')!;
   const racing = () => {
     const race = new CityRace();

@@ -44,6 +44,8 @@ import {
   STORY_GAP,
   CITY_RESULT_HOLD,
   RACE_CHASE_DELAY,
+  RACE_CHASE_PACE,
+  RACE_CHASE_RANGE,
   CITY_EDGE_MARGIN,
   ROUTE_START_RANGE,
   STUCK_TIME,
@@ -4448,6 +4450,67 @@ describe('a ladder race and the police', () => {
     expect(world.race.won).toBe(true);
     expect(world.police.state).not.toBe('clear');
     expect(world.claim.state).toBe('running');
+  });
+
+  // Left to climb, two minutes of it was level six against anybody.
+  it('stays at the level the rival called until the finish', () => {
+    const { world } = onTheGrid('circuit');
+    drive(world, RACE_CHASE_DELAY + 0.5, NONE);
+    for (let i = 0; i < 30 / STEP; i++) {
+      // Kept on the move and in sight, so nothing ends the pursuit early.
+      world.police.busted = false;
+      world.speed = world.maxSpeed * 0.4;
+      world.step(STEP, NONE);
+      if (world.race.state !== 'racing') break;
+      expect(world.police.level).toBeLessThanOrEqual(2);
+    }
+    expect(world.race.state).toBe('racing');
+  });
+
+  // ADR-0011: in a race the police cannot catch a car at race pace.
+  it('holds a unit on your tail to race pace, and lets one further back catch up', () => {
+    // On the Halloway Rim, where units find you soonest (see the roadblocks below).
+    const world = new CityWorld(undefined, { traffic: false });
+    const rim = RIVALS.findIndex((_, i) => onRivalLine(world, i).name === 'Halloway Rim');
+    const route = onRivalLine(world, rim);
+    world.step(STEP, press({ confirm: true }));
+    drive(world, CITY_COUNTDOWN + RACE_CHASE_DELAY + 0.5, NONE);
+    // Carried round the route: driven straight, it is in a wall in seconds.
+    const pace = world.maxSpeed * 0.45;
+    let along = 0;
+    let close = 0;
+    let far = 0;
+    for (let i = 0; i < 40 / STEP && world.race.state === 'racing'; i++) {
+      along += pace * STEP;
+      const at = pointAt(route.points, route.length, along);
+      const next = pointAt(route.points, route.length, along + 200);
+      Object.assign(world, { x: at.x, z: at.z, heading: Math.atan2(next.x - at.x, next.z - at.z), speed: pace });
+      const before = new Map(world.police.cops.map((cop) => [cop, cop.speed]));
+      world.step(STEP, NONE);
+      for (const cop of world.police.cops) {
+        const was = before.get(cop);
+        if (cop.role !== 'chase' || was === undefined) continue;
+        const gap = Math.hypot(cop.x - world.x, cop.z - world.z);
+        // One arriving fast has to brake to it, so over it is only ever coming down.
+        if (gap < RACE_CHASE_RANGE * 0.9 && cop.speed > REFERENCE_TOP_SPEED * RACE_CHASE_PACE) {
+          expect(cop.speed).toBeLessThan(was);
+        }
+        if (gap < RACE_CHASE_RANGE) close++;
+        else far = Math.max(far, cop.speed);
+      }
+    }
+    expect(close).toBeGreaterThan(0);
+    expect(far).toBeGreaterThan(REFERENCE_TOP_SPEED * RACE_CHASE_PACE);
+  });
+
+  // A race lost is not a slower car on the next grid.
+  it('starts in a car that drives as it should, whatever the last go cost', () => {
+    const world = new CityWorld(undefined, { traffic: false, police: false });
+    onRivalLine(world);
+    world.damage = 0.9;
+    world.step(STEP, press({ confirm: true }));
+    expect(world.race.challenger).not.toBeNull();
+    expect(world.damage).toBe(DAMAGE_FREE);
   });
 
   it('is lost if you are busted in it', () => {
