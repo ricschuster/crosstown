@@ -51,7 +51,7 @@ describe('car motion', () => {
   });
 
   it('steers the front wheels only, and spins all four', () => {
-    const { wheels } = carParts(650, 0.7);
+    const { wheels } = carParts(650);
     poseWheels(wheels, 0.3, 1.2);
     for (const w of wheels) {
       expect(w.rotation.x).toBe(1.2);
