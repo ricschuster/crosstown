@@ -14,7 +14,10 @@ Everyday:
 - `npm run test` - unit tests + playtests; `npm run playtest` is just the
   headless playtests (drive `CityWorld`, assert outcomes)
 - `npm run build` - typecheck + production build to `dist/`
-- `npm run pwa` - serve `dist/`, cut the network, check the game still loads
+- `node tools/loadtime.mjs` - report: how long `dist/` takes to appear, as is and
+  throttled; run it after `npm run build`
+- `npm run pwa` - check the city in `dist/` is the one the generator makes, then
+  serve it, cut the network, check the game still loads
 
 Looking (every real bug in the city so far was found by looking, not by a test):
 

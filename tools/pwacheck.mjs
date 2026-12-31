@@ -8,9 +8,12 @@
 //
 // Usage: npm run pwa   (after npm run build)
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
+import { runnerImport } from 'vite';
 
 const TYPES = {
   '.html': 'text/html',
@@ -52,6 +55,15 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}${detail ? `  ${detail}` : ''}`);
   if (!ok) failed = true;
 };
+
+// The city in the build is the one the generator makes today (ADR-0014).
+const load = async (path) => (await runnerImport(path, { configFile: false, logLevel: 'error' })).module;
+const packed = (await readdir('dist/assets')).filter((name) => name.startsWith('kestrel-bay'));
+const [{ generateCity }, { unpackCity }, { CITY_SEED }] = await Promise.all(
+  ['city/generate', 'city/pack', 'constants'].map((name) => load(`./src/game/${name}.ts`)),
+);
+const shipped = unpackCity(new Uint8Array(gunzipSync(await readFile(join('dist/assets', packed[0] ?? 'no city')))));
+check('ships the city the generator makes', packed.length === 1 && isDeepStrictEqual(shipped, generateCity(CITY_SEED)));
 
 await page.goto(base, { waitUntil: 'load' });
 
