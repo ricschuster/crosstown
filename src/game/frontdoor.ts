@@ -148,6 +148,7 @@ export class FrontDoor {
   act(action: MenuAction): void {
     if (!this.open) return;
     this.note = '';
+    this.view.clickAudio(action === 'select' ? 'pick' : action === 'back' ? 'back' : 'move');
     this.menu.act(action);
     this.draw();
   }

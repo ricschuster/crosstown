@@ -43,6 +43,7 @@
     "cityshot": "node tools/cityshot.mjs",
     "looksheet": "node tools/looksheet.mjs",
     "looktime": "node tools/looktime.mjs",
+    "soundcheck": "node tools/soundcheck.mjs",
     "icons": "node tools/icons.mjs",
     "pwa": "node tools/pwacheck.mjs",
     "citylap": "node tools/citylap.mjs",
