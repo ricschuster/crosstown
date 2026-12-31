@@ -162,7 +162,11 @@ needed to make the timer reachable at all. A search that finds nobody still
 has to end one, so `SEARCH_UNITS` sweep the area and the clock runs even
 while you sit inside it; their doc comments in `constants.ts` have the
 reasoning and the measurement that forced it (100% of stopped pursuits
-deadlocked at heat 6 before this). `RepLedger.forfeit` takes back what that
+deadlocked at heat 6 before this). A car that has stopped is approached by the
+shortest way there is by road (`city/roadfield.ts`, `CityPolice.wayTo`) and then
+over open ground, never by eye: going by eye, a unit on a street that passed the
+car and came no nearer turned back and forth in sight of it for ever.
+`RepLedger.forfeit` takes back what that
 pursuit paid and never past where it started - a bust that can re-lock an
 already-earned rival is progress going backwards. `npm run endings` is the
 probe for all of it.
