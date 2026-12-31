@@ -1,6 +1,8 @@
 // The half of `soundcheck.mjs` that runs in the browser: scripts of things to
 // hear, and the game's own `GameAudio` playing them into an offline context.
 import { GameAudio } from '/src/game/audio.ts';
+import { compose, secondsOf } from '/src/game/sound/compose.ts';
+import { Jukebox } from '/src/game/sound/jukebox.ts';
 import { impactShot } from '/src/game/sound/ears.ts';
 import { Gearbox, rpmOf, voiceOf } from '/src/game/sound/gears.ts';
 import { SHOT_NAMES } from '/src/game/sound/synth.ts';
@@ -12,15 +14,29 @@ const STEP = 1 / 60;
 /** A quiet car, standing still. Scripts change what they need to. */
 export const still = (over = {}) => ({
   driving: true, car: CARS[0], pace: 0, speed: 0, throttle: 0, spinning: false, boosting: false,
-  squeal: 0, grit: 0, shredded: false, tunnel: false, sources: [], shots: [], ...over,
+  squeal: 0, grit: 0, shredded: false, tunnel: false, sources: [], shots: [], track: 'cruise', muffled: false, ...over,
 });
 
-/** Play `script(t, dt)`, a `Heard` for each moment, and hand back both ears. */
-export async function render(seconds, script, { each, levels } = {}) {
+const composed = new Map();
+/** The real one, written on the page and before it is asked for: a rendering does not wait for a worker. */
+function piece(track) {
+  if (!composed.has(track)) composed.set(track, compose(track));
+  return composed.get(track);
+}
+
+function studio(seconds) {
   const ctx = new OfflineAudioContext(2, Math.round(seconds * RATE), RATE);
-  const audio = new GameAudio(() => ctx);
+  let jukebox;
+  const audio = new GameAudio(() => ctx, (c, to) => (jukebox = new Jukebox(c, to, (track) => Promise.resolve(piece(track)))));
+  return { ctx, audio, pieces: () => jukebox.sounding };
+}
+
+/** Play `script(t, dt)`, a `Heard` for each moment, and hand back both ears. */
+export async function render(seconds, script, { each, levels = { master: 1, effects: 1, music: 0 } } = {}) {
+  const { ctx, audio, pieces } = studio(seconds);
   audio.start();
-  if (levels) audio.setLevels(levels);
+  // The effects by themselves unless a script asks: they are measured alone.
+  audio.setLevels(levels);
   let frame = 0;
   let most = 0;
   const tick = () => {
@@ -36,14 +52,14 @@ export async function render(seconds, script, { each, levels } = {}) {
   const out = await ctx.startRendering();
   // `onended` arrives as an event, after the samples do.
   await new Promise((done) => setTimeout(done, 200));
-  return { left: out.getChannelData(0), right: out.getChannelData(1), sounding: audio.sounding, most };
+  return { left: out.getChannelData(0), right: out.getChannelData(1), sounding: audio.sounding, most, pieces: pieces() };
 }
 
 /** Every one-shot by itself, at the level the game asks for a loud one. */
 export async function shots() {
   const out = {};
   for (const name of SHOT_NAMES) {
-    const x = await render(1, (t) => still({ driving: false, shots: t === 0.5 ? [{ name, level: 1 }] : [] }), { levels: { master: 1, effects: 1, music: 0 } });
+    const x = await render(1, (t) => still({ driving: false, shots: t === 0.5 ? [{ name, level: 1 }] : [] }));
     out[name] = { peak: stats(x, 0.5).peak, rms: stats(x, 0.5, 0.7).rms };
   }
   return out;
@@ -165,3 +181,17 @@ export async function pitch(id, pace) {
   const want = (rpm / 120) * voice.cylinders;
   return { car: id, pace, gear: box.gear + 1, rpm: Math.round(rpm), want, got: strongest(heard.left, 1.6, 0.6, want) };
 }
+
+const MUSIC = { master: 1, effects: 0, music: 1 };
+
+/** One piece through once and a little way round again, as the game plays it. */
+export const loop = (track) => render(secondsOf(track) + 6, () => still({ track }), { levels: MUSIC });
+export { secondsOf };
+
+/** Cruise, wanted, hidden, racing and home, with the engine off. */
+export const changes = () => render(32, (t) => still({
+  track: t < 6 ? 'cruise' : t < 16 ? 'pursuit' : t < 24 ? 'race' : 'cruise', muffled: t >= 11 && t < 16,
+}), { levels: MUSIC });
+
+/** Everything at once, for the balance between the two. */
+export const together = (levels) => render(8, (t) => still({ pace: 0.6, speed: 0.6, throttle: 1, track: 'race' }), { levels });

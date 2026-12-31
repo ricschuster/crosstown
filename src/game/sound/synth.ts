@@ -82,7 +82,7 @@ export function filter(x: Samples, rate: number, shape: Shape, hz: number, q = 0
   return x;
 }
 
-function noise(length: number, seed: number): Samples {
+export function noise(length: number, seed: number): Samples {
   const next = noiseSource(seed);
   const out = new Float32Array(length);
   for (let i = 0; i < length; i++) out[i] = next();
