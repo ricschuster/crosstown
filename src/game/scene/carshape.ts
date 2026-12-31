@@ -1,195 +1,30 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarBody } from '../cars';
+import { BODIES, REFERENCE_WIDTH } from './carbodies';
+import type { BodySpec } from './carbodies';
+import { Sheet, curve, wheelGeometry } from './carsurface';
+import type { P3, Shade } from './carsurface';
+import { lacquer } from './glbcar';
 
 /**
- * The shape of a car (#11).
+ * The shape of a car (#11, #584).
  *
- * Until now a car was two boxes with no wheels, which is what a car looks like
- * to someone who has been told about cars. The chase camera sits behind this
- * object for the entire game, so it is the single most-looked-at thing in
- * Kestrel Bay and the cheapest place to spend geometry.
+ * The chase camera sits behind this object for the entire game, so it is the
+ * single most-looked-at thing in Kestrel Bay. Still generated, still no
+ * imported asset: a body is a stack of cross-sections along the car's length,
+ * with the wheel wells cut out of it and the ends bowed and leaned, and the
+ * cabin is a second stack on top. Everything else (glass, lamps, grilles, shut
+ * lines, stripes) is laid on those surfaces by the same functions that made
+ * them, so a detail follows the panel it is on whatever the style.
  *
- * Still generated, still low-poly, still no imported asset (#584): a body is
- * a loft, a stack of cross-sections along the car's length, each a ring of
- * eight points, so the deck can rise to a cowl and fall to a nose, the plan
- * can round at both ends and the flank can lean in. The greenhouse is a second
- * loft of four rings (base, roof front, roof rear, base), which is what makes
- * a raked screen, quarter windows and a rear glass rather than a box with
- * windows. The roof, the pillars and the mirrors are painted and share the
- * body's material, so the pool's one repaint colours all of them.
+ * What differs between styles is data, in `carbodies.ts`. Nothing here knows
+ * about the sim.
  *
- * Nothing here knows about the sim. Sizes come in as one width and the rest is
- * proportion, so a lorry is this function with a bigger number.
+ * A car is few meshes on purpose. All black trim is part of the painted shell,
+ * as paint multiplied by almost nothing, and each wheel is one mesh: about a
+ * third of the draw calls of the car this replaced, which is what pays for the
+ * triangles. Geometry is made once per style and shared by every car of it.
  */
-
-type V3 = [number, number, number];
-
-/**
- * Close a stack of rings into one solid. Every ring has the same number of
- * points in the same order round the section; consecutive rings are joined
- * into quads and the two ends are capped flat (with their own vertices, so a
- * cap does not smooth into the flank). The winding is fixed up afterwards: the
- * rings may run either way round, and the solid is only right if its faces
- * point out of it.
- */
-function loft(rings: V3[][]): THREE.BufferGeometry {
-  const n = rings[0].length;
-  const pos: number[] = [];
-  for (const ring of rings) for (const p of ring) pos.push(...p);
-  const side: number[] = [];
-  for (let i = 0; i < rings.length - 1; i++) {
-    for (let j = 0; j < n; j++) {
-      const a = i * n + j;
-      const b = i * n + ((j + 1) % n);
-      const c = (i + 1) * n + j;
-      const d = (i + 1) * n + ((j + 1) % n);
-      side.push(a, b, c, b, d, c);
-    }
-  }
-  const at = (k: number) => new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
-  const centre = new THREE.Vector3();
-  for (let k = 0; k < pos.length / 3; k++) centre.add(at(k));
-  centre.divideScalar(pos.length / 3);
-  // Outward means away from the middle of the solid.
-  let facing = 0;
-  const e1 = new THREE.Vector3();
-  const e2 = new THREE.Vector3();
-  const mid = new THREE.Vector3();
-  for (let t = 0; t < side.length; t += 3) {
-    const [a, b, c] = [at(side[t]), at(side[t + 1]), at(side[t + 2])];
-    e1.subVectors(b, a);
-    e2.subVectors(c, a);
-    mid.copy(a).add(b).add(c).divideScalar(3).sub(centre);
-    facing += e1.cross(e2).dot(mid);
-  }
-  const index = side.slice();
-  if (facing < 0) for (let t = 0; t < index.length; t += 3) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
-  // Caps: a fan from each end ring's middle, turned to face along the axis.
-  for (const [ring, axis] of [[0, -1], [rings.length - 1, 1]] as const) {
-    const first = pos.length / 3;
-    const c = new THREE.Vector3();
-    for (let j = 0; j < n; j++) c.add(at(ring * n + j));
-    c.divideScalar(n);
-    pos.push(c.x, c.y, c.z);
-    for (let j = 0; j < n; j++) pos.push(...rings[ring][j]);
-    for (let j = 0; j < n; j++) {
-      const a = first;
-      const b = first + 1 + j;
-      const d = first + 1 + ((j + 1) % n);
-      e1.subVectors(at(b), at(a));
-      e2.subVectors(at(d), at(a));
-      if (e1.cross(e2).z * axis >= 0) index.push(a, b, d);
-      else index.push(a, d, b);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** A flat four-cornered panel, wound so that it faces along `out`. */
-function panel(p: V3, q: V3, r: V3, s: V3, out: V3): THREE.BufferGeometry {
-  const pts = [p, q, r, s].map((v) => new THREE.Vector3(...v));
-  const n = new THREE.Vector3().subVectors(pts[1], pts[0]).cross(new THREE.Vector3().subVectors(pts[2], pts[0]));
-  const order = n.dot(new THREE.Vector3(...out)) >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([p, q, r, s].flat(), 3));
-  g.setIndex(order);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Linear interpolation through `[t, value]` keys, clamped at both ends. */
-function keyed(keys: [number, number][], t: number): number {
-  if (t <= keys[0][0]) return keys[0][1];
-  for (let i = 1; i < keys.length; i++) {
-    if (t <= keys[i][0]) {
-      const [t0, v0] = keys[i - 1];
-      const [t1, v1] = keys[i];
-      return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
-    }
-  }
-  return keys[keys.length - 1][1];
-}
-
-/**
- * How each body style differs from the coupe it started as (#434). Lengths
- * and heights are multiples of the coupe's; the rest say where the glass goes
- * and how big the wheels are. A frame has almost no glass and its wheels stand
- * outside the body; a roadster has a windscreen and nothing behind it; a
- * pickup's cab sits forward over a long bed.
- */
-interface BodyShape {
-  length: number;
-  height: number;
-  /** How far the nose drops, as a share of the height. */
-  nose: number;
-  /** How wide the body is at the top, and overall. */
-  taper: number;
-  width: number;
-  glassLength: number;
-  glassHeight: number;
-  /** Where the roof ends over the glass, front and back: 1 is straight up. */
-  roofFront: number;
-  roofBack: number;
-  /** Where the glass sits along the car, as a share of its length. */
-  glassAt: number;
-  tyre: number;
-  /** How far out the wheels are, as a share of the width. */
-  track: number;
-  /** How high the floor is, as a multiple of the coupe's. */
-  lift: number;
-  /** How high the boot lid is, as a share of the height. */
-  tail: number;
-  /** A load bed behind the cab, which drops the deck there. */
-  bed: boolean;
-  /** No roof: the glass is a windscreen and the back of it is painted. */
-  open: boolean;
-  /** How much of the rear quarter is a solid painted pillar, 0 to 1. */
-  pillar: number;
-  /** A pillar between the doors. */
-  bpillar: boolean;
-  /** Height of a rear wing over the boot, as a share of the height; 0 for none. */
-  spoiler: number;
-  /** Twin racing stripes down the bonnet and the boot. */
-  stripe: boolean;
-}
-
-const COUPE: BodyShape = {
-  length: 1, height: 1, nose: 0.22, taper: 0.9, width: 1, glassLength: 0.5, glassHeight: 0.72,
-  roofFront: 0.34, roofBack: 0.66, glassAt: -0.04, tyre: 0.175, track: 0.4, lift: 1,
-  tail: 0.9, bed: false, open: false, pillar: 0.5, bpillar: false, spoiler: 0, stripe: false,
-};
-
-const BODIES: Record<CarBody, BodyShape> = {
-  coupe: COUPE,
-  hatch: { ...COUPE, length: 0.9, height: 1.12, nose: 0.14, glassLength: 0.6, glassHeight: 0.8, roofFront: 0.4, roofBack: 0.95, glassAt: -0.1, tail: 1, pillar: 0.3 },
-  saloon: { ...COUPE, length: 1.1, height: 1.02, nose: 0.16, glassHeight: 0.75, roofFront: 0.45, roofBack: 0.5, glassAt: 0, pillar: 0.2, bpillar: true },
-  roadster: { ...COUPE, length: 0.95, height: 0.9, nose: 0.2, glassLength: 0.22, glassHeight: 0.4, roofFront: 0.3, roofBack: 0.25, glassAt: 0.1, tail: 0.95, open: true },
-  // A roadster with the haunches and the stripes of the car it stands in for.
-  cobra: { ...COUPE, length: 0.9, height: 0.92, nose: 0.12, taper: 0.96, width: 1.06, glassLength: 0.2, glassHeight: 0.4, roofFront: 0.3, roofBack: 0.25, glassAt: 0.1, tyre: 0.19, track: 0.43, tail: 0.95, open: true, stripe: true },
-  frame: { ...COUPE, length: 0.9, height: 0.55, nose: 0.1, taper: 0.7, width: 0.72, glassLength: 0.12, glassHeight: 0.5, roofFront: 0.2, roofBack: 0.3, glassAt: 0.05, tyre: 0.2, track: 0.5, open: true },
-  wedge: { ...COUPE, length: 1.05, height: 0.8, nose: 0.32, glassLength: 0.45, glassHeight: 0.62, roofFront: 0.3, roofBack: 0.6, glassAt: 0.02, pillar: 0.7, spoiler: 0.2 },
-  suv: { ...COUPE, length: 1.03, height: 1.55, nose: 0.08, taper: 0.94, glassLength: 0.62, glassHeight: 0.85, roofFront: 0.55, roofBack: 0.95, glassAt: -0.05, tyre: 0.21, lift: 1.4, tail: 1, pillar: 0.2, bpillar: true },
-  // A rear-engined fastback: the roof runs back in one slope to a high tail.
-  fastback: { ...COUPE, length: 0.95, nose: 0.26, glassLength: 0.56, glassHeight: 0.74, roofFront: 0.38, roofBack: 0.2, glassAt: -0.1, tail: 0.94, pillar: 0.6 },
-  // Long bonnet, cabin set back, short deck, broad: the muscle car's proportions.
-  muscle: { ...COUPE, length: 1.12, nose: 0.1, width: 1.04, glassLength: 0.42, glassHeight: 0.66, roofFront: 0.5, roofBack: 0.45, glassAt: -0.14, tail: 0.92, pillar: 0.35, track: 0.41, stripe: true },
-  // Grand tourer: long and low, with the cabin well back and a fastback tail.
-  gt: { ...COUPE, length: 1.12, height: 0.9, nose: 0.2, width: 1.02, glassLength: 0.4, glassHeight: 0.66, roofFront: 0.4, roofBack: 0.35, glassAt: -0.12, tail: 0.9, pillar: 0.55 },
-  // The big heavy one: tall for a fast car, wide, with a full glasshouse.
-  brute: { ...COUPE, length: 1.12, height: 0.88, nose: 0.2, width: 1.12, glassLength: 0.5, glassHeight: 0.7, roofFront: 0.4, roofBack: 0.45, glassAt: -0.02, tyre: 0.19, track: 0.43, tail: 0.96, pillar: 0.3, bpillar: true },
-  // A compact muscle car: shorter, with a fastback roof, stripes and a short deck.
-  pony: { ...COUPE, length: 1.0, nose: 0.14, width: 1.03, glassLength: 0.46, glassHeight: 0.66, roofFront: 0.46, roofBack: 0.25, glassAt: -0.1, tail: 0.95, pillar: 0.5, track: 0.41, stripe: true },
-  // Viper's proportions: the longest bonnet and the lowest roof of the lot.
-  viper: { ...COUPE, length: 1.16, height: 0.84, nose: 0.14, width: 1.06, glassLength: 0.34, glassHeight: 0.6, roofFront: 0.42, roofBack: 0.3, glassAt: -0.2, tail: 0.88, pillar: 0.6, track: 0.42, stripe: true, spoiler: 0.12 },
-  // Mid-engined and flat: the lowest and widest closed shape, with a wing.
-  hyper: { ...COUPE, length: 1.08, height: 0.66, nose: 0.34, taper: 0.82, width: 1.08, glassLength: 0.4, glassHeight: 0.55, roofFront: 0.26, roofBack: 0.5, glassAt: 0.04, tyre: 0.15, track: 0.42, tail: 0.95, pillar: 0.85, spoiler: 0.24 },
-  pickup: { ...COUPE, length: 1.2, height: 1.45, nose: 0.06, taper: 0.95, glassLength: 0.3, glassHeight: 0.85, roofFront: 0.6, roofBack: 0.95, glassAt: 0.12, tyre: 0.22, lift: 1.5, bed: true, pillar: 0, bpillar: false },
-};
 
 /**
  * Car paint (#580, behind `?look=pbr`): `CityView` sets this before any car
@@ -199,336 +34,695 @@ const BODIES: Record<CarBody, BodyShape> = {
 export const CAR_PAINT = { clearcoat: false };
 
 export interface CarParts {
-  /** The painted shell, roof and pillars included. Must stay a car's first child. */
+  /** The painted shell, roof, pillars and black trim. Must stay a car's first child. */
   body: THREE.Mesh;
   glass: THREE.Mesh;
   wheels: THREE.Mesh[];
-  /** Everything else that belongs on the car: arches, bumpers, grille, mirrors, wing. */
+  /** What is neither paint nor glass: plate, stripes, seats, bright metal. */
   extras: THREE.Mesh[];
-  /** Where a lightbar or a spoiler would sit, in local units. */
+  /** The lenses, both sides in one mesh; unlit, so the caller picks the colour. */
+  headlights: THREE.Mesh;
+  tailLights: THREE.Mesh;
+  /** The middle of the right-hand lamp at each end, and its width, for a glow. */
+  lamps: { head: P3; tail: P3; size: number };
+  /** Where a lightbar would sit, in local units, and how far back. */
   roof: number;
+  roofAt: number;
   width: number;
   length: number;
-  /** The body's own height and where its floor sits, for lights and bands. */
+  /** The body's own height and where its floor sits. */
   height: number;
   floor: number;
+}
+
+interface Shapes {
+  body: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  fittings: THREE.BufferGeometry;
+  head: THREE.BufferGeometry;
+  tail: THREE.BufferGeometry;
+  wheels: { geometry: THREE.BufferGeometry; at: P3 }[];
+  lamps: CarParts['lamps'];
+}
+
+const { lerp, clamp } = THREE.MathUtils;
+/** A step from 0 to 1 that also runs downhill, when `a` is above `b`. */
+const ease = (t: number, a: number, b: number) => {
+  const s = clamp((t - a) / (b - a), 0, 1);
+  return s * s * (3 - 2 * s);
+};
+
+const BLACK = 0.025;
+const SEAM = 0.1;
+/** White, held under the level the bloom starts at. */
+const STRIPE = 0.6;
+const UP: P3 = [0, 1, 0];
+
+function cut(b: BodySpec, scale: number, cop: boolean): Shapes {
+  const L = b.length;
+  const HW = b.width / 2;
+  const paint = new Sheet();
+  const glass = new Sheet();
+  const fit = new Sheet();
+  const head = new Sheet();
+  const tail = new Sheet();
+
+  // ---- The body's surface ----
+  const deckLine = curve(b.deck);
+  const axles = [
+    { z: b.axles.rear * L, flare: b.flare.rear, haunch: b.haunch.rear },
+    { z: b.axles.front * L, flare: b.flare.front, haunch: b.haunch.front },
+  ];
+  const archR = b.tyre * 1.13;
+  const arched = b.outrigger === 0;
+  const near = (z: number, axle: { z: number }) => Math.exp(-(((z - axle.z) / 0.46) ** 2));
+  const top = (z: number) => deckLine(z / L);
+  const under = (z: number) => b.sill + 0.1 * ease(Math.abs(z / L), 0.38, 0.5) ** 1.5;
+  const halfAt = (z: number) => {
+    const t = z / L;
+    const end = t > 0 ? b.nose : b.tail;
+    const plan = 1 - end.plan * clamp((Math.abs(t) - 0.3) / 0.2, 0, 1) ** 2.2;
+    let w = HW * plan;
+    for (const axle of axles) w += (axle.flare - 0.02) * near(z, axle);
+    return w;
+  };
+  const archTop = (z: number) => {
+    if (!arched) return under(z);
+    for (const axle of axles) {
+      const d = Math.abs(z - axle.z);
+      if (d < archR) return Math.min(b.tyre + Math.sqrt(archR * archR - d * d), top(z) + axle.haunch * near(z, axle) - 0.075);
+    }
+    return under(z);
+  };
+  const inWell = (z: number) => b.well !== null && z / L > b.well[0] && z / L < b.well[1];
+
+  /** Half a cross-section, from the middle of the floor round to the crown. */
+  const section = (z: number): [number, number][] => {
+    const hw = halfAt(z);
+    const y1 = top(z);
+    const y0 = under(z);
+    const wy = archTop(z);
+    const cutOut = wy > y0 + 0.001;
+    let hip = 0;
+    for (const axle of axles) hip += axle.haunch * near(z, axle);
+    // The flank is hollow between the wheels, under a crease that rises to the
+    // tail: a light band over a dark one is what stops it being a slab.
+    const between = ease(z, axles[0].z + 0.3, axles[0].z + 0.8) * ease(z, axles[1].z - 0.3, axles[1].z - 0.8);
+    const span = y1 - y0;
+    const creaseY = y0 + span * (0.66 - 0.08 * (z / L));
+    const inner = Math.max(0.1, hw - b.tread - 0.1);
+    const well = inWell(z) ? b.well![2] : 0;
+    const crown = 0.03;
+    const y4 = Math.max(y0 + span * 0.3, wy + 0.02);
+    const y5 = Math.max(creaseY, y4 + 0.02);
+    const y7 = Math.max(y1 - 0.035 + hip * 0.8, y5 + 0.02);
+    return [
+      [0, y0],
+      [inner, y0],
+      [inner, wy],
+      [cutOut ? hw + 0.004 : hw * 0.965, wy],
+      [hw - 0.045 * between, y4],
+      [hw, y5],
+      [hw * 0.985, lerp(y5, y7, 0.6)],
+      [hw * 0.955, y7],
+      [hw * 0.9, y1 + hip],
+      well ? [hw * 0.86, well] : [hw * 0.74, y1 + crown * 0.5 + hip * 0.35],
+      [hw * 0.4, well || y1 + crown * 0.9],
+      [0, well || y1 + crown],
+    ];
+  };
+
+  // The ends: bowed across and leaned back, eased in over the last stretch.
+  const endOf = (sign: number) => {
+    const e = sign > 0 ? b.nose : b.tail;
+    const z = (sign * L) / 2;
+    return { bow: e.bow, rake: e.rake, half: halfAt(z), low: under(z), high: top(z) - 0.03, sign };
+  };
+  const ends = { front: endOf(1), rear: endOf(-1) };
+  const bend = ([x, y, z]: P3): P3 => {
+    const e = z > 0 ? ends.front : ends.rear;
+    const k = ease(Math.abs(z / L), 0.36, 0.5);
+    return [x, y, z - e.sign * k * (e.bow * (x / e.half) ** 2 + e.rake * (y - e.low))];
+  };
+
+  const stations: number[] = [];
+  const special: number[] = [-L / 2, -L / 2 + 0.05, L / 2 - 0.05, L / 2];
+  if (arched) {
+    for (const axle of axles) {
+      for (const s of [-1, 1]) special.push(axle.z + s * (archR + 0.0005), axle.z + s * (archR - 0.0005));
+      for (let i = 1; i < 12; i++) special.push(axle.z - archR * Math.cos((i / 12) * Math.PI));
+    }
+  }
+  if (b.well) for (const t of [b.well[0], b.well[1]]) special.push(t * L - 0.001, t * L + 0.001);
+  stations.push(...special);
+  for (let i = 1; i < 30; i++) {
+    const z = (i / 30 - 0.5) * L;
+    if (special.every((s) => Math.abs(s - z) > 0.03)) stations.push(z);
+  }
+  stations.sort((p, q) => p - q);
+
+  // Under a car it is dark, and the flank picks up less light the lower it is.
+  const lit = (p: P3): number => 0.58 + 0.42 * ease(p[1], b.sill, b.sill + (top(p[2]) - b.sill) * 0.6);
+  const rim = (z: number) => {
+    const ring = section(z);
+    if (Math.abs(Math.abs(z) - L / 2) > 0.001) return ring;
+    // The lip where the deck and the flanks turn into the end panel.
+    return ring.map(([x, y], j): [number, number] => [x * 0.975, j >= 7 ? y - 0.03 : y]);
+  };
+  for (let i = 0; i < stations.length - 1; i++) {
+    const [z0, z1] = [stations[i], stations[i + 1]];
+    const [r0, r1] = [rim(z0), rim(z1)];
+    const mid = (z0 + z1) / 2;
+    const open = inWell(mid);
+    for (let j = 0; j < r0.length - 1; j++) {
+      const dark = j <= 2 ? BLACK : open && j >= 8 ? (j === 8 ? 0.3 : 0.06) : b.cladding && j === 3 ? 0.05 : lit;
+      for (const s of [-1, 1]) {
+        const at = (r: [number, number][], k: number, z: number): P3 => bend([s * r[k][0], r[k][1], z]);
+        const [p, q, r, t] = [at(r0, j, z0), at(r1, j, z1), at(r1, j + 1, z1), at(r0, j + 1, z0)];
+        // Out of the section: the edge's own normal, turned away from the car.
+        const ref = Math.abs(r0[j + 1][0] - r0[j][0]) + Math.abs(r0[j + 1][1] - r0[j][1]) > 0.002 ? r0 : r1;
+        const [ex, ey] = [ref[j + 1][0] - ref[j][0], ref[j + 1][1] - ref[j][1]];
+        paint.quad(p, q, r, t, [s * ey, -ex, 0.0001], dark);
+      }
+    }
+  }
+  // The end panels, as rows of the last section with the bow run across them.
+  const facePoint = (e: typeof ends.front, x: number, y: number, proud = 0): P3 => {
+    const p = bend([x, y, (e.sign * L) / 2]);
+    return [p[0], p[1], p[2] + e.sign * proud];
+  };
+  for (const e of [ends.front, ends.rear]) {
+    const ring = rim((e.sign * L) / 2);
+    for (let j = 3; j < ring.length - 1; j++) {
+      const at = (u: number, v: number): P3 => facePoint(e, (u * 2 - 1) * lerp(ring[j][0], ring[j + 1][0], v), lerp(ring[j][1], ring[j + 1][1], v));
+      paint.patch(8, 1, at, [0, 0, e.sign], lit);
+    }
+  }
+
+  // ---- Laying things on it ----
+  const interp = (z: number, from: number, to: number, key: 0 | 1, value: number): number => {
+    const ring = section(z);
+    for (let j = from; j < to; j++) {
+      const [p, q] = [ring[j], ring[j + 1]];
+      const [lo, hi] = [p[key], q[key]];
+      if ((value - lo) * (value - hi) <= 0 && lo !== hi) return lerp(p[1 - key], q[1 - key], (value - lo) / (hi - lo));
+    }
+    return ring[value < ring[from][key] === ring[from][key] < ring[to][key] ? from : to][1 - key];
+  };
+  const onFlank = (s: number, y: number, z: number, proud = 0.008): P3 => {
+    const p = bend([interp(z, 3, 8, 1, y), y, z]);
+    return [s * (p[0] + proud), p[1], p[2]];
+  };
+  const onDeck = (x: number, z: number, proud = 0.008): P3 => {
+    const p = bend([x, interp(z, 8, 11, 0, Math.abs(x)), z]);
+    return [p[0], p[1] + proud, p[2]];
+  };
+  const flankPatch = (sheet: Sheet, z: [number, number], y: (z: number, v: number) => number, shade: Shade, proud = 0.008, slant = 0, cols = 1, rows = 5) => {
+    for (const s of [-1, 1]) {
+      sheet.patch(cols, rows, (u, v) => {
+        const zz = lerp(z[0], z[1], u) + slant * v;
+        return onFlank(s, y(zz, v), zz, proud);
+      }, [s, 0, 0], shade);
+    }
+  };
+  const deckPatch = (sheet: Sheet, x: [number, number], z: [number, number], shade: Shade, proud = 0.008, cols = 1, rows = 8) => {
+    sheet.patch(cols, rows, (u, v) => onDeck(lerp(x[0], x[1], u), lerp(z[0], z[1], v), proud), UP, shade);
+  };
+
+  // Something on an end panel, both sides: `x` as shares of the half width,
+  // `v` of the panel's height, `lift` how much higher the outer edge is.
+  const face = (
+    sheet: Sheet, e: typeof ends.front, x: [number, number], v: [number, number], shade: Shade,
+    { proud = 0.01, lift = 0, slim = 0, single = false } = {},
+  ) => {
+    const tall = e.high - e.low;
+    for (const s of single ? [1] : [-1, 1]) {
+      sheet.patch(single ? 10 : 5, 1, (u, w) => {
+        const squeeze = slim * (single ? Math.abs(u * 2 - 1) : u) * (v[1] - v[0]) * 0.5;
+        const yy = lerp(v[0] + squeeze, v[1] - squeeze, w) + lift * u;
+        return facePoint(e, s * lerp(x[0], x[1], u) * e.half, e.low + yy * tall, proud);
+      }, [0, 0, e.sign], shade);
+    }
+  };
+  const disc = (sheet: Sheet, e: typeof ends.front, x: number, v: number, r: number, shade: Shade, proud: number) => {
+    const y = e.low + v * (e.high - e.low);
+    for (const s of [-1, 1]) {
+      const at = (i: number): P3 => {
+        const a = (i / 14) * Math.PI * 2;
+        return facePoint(e, s * x * e.half + Math.cos(a) * r, y + Math.sin(a) * r, proud);
+      };
+      for (let i = 0; i < 14; i++) sheet.tri(facePoint(e, s * x * e.half, y, proud + r * 0.15), at(i), at(i + 1), [0, 0, e.sign], shade);
+    }
+  };
+
+  // ---- The front ----
+  const F = ends.front;
+  const tallF = F.high - F.low;
+  let headAt: [number, number] = [0.72, 0.7];
+  const roundLamp = (x: number, v: number, r: number) => {
+    disc(paint, F, x, v, r * 1.22, BLACK, 0.012);
+    disc(head, F, x, v, r, 0.62, 0.02);
+    disc(head, F, x, v, r * 0.55, 1, 0.03);
+  };
+  if (b.front === 'sport') {
+    face(paint, F, [0.4, 0.95], [0.6, 0.93], BLACK, { lift: 0.06, slim: -0.25 });
+    face(head, F, [0.44, 0.92], [0.66, 0.88], 0.55, { proud: 0.018, lift: 0.06, slim: -0.25 });
+    disc(head, F, 0.6, 0.79, 0.05, 1, 0.026);
+    disc(head, F, 0.79, 0.81, 0.05, 1, 0.026);
+    face(paint, F, [-0.52, 0.52], [0.06, 0.42], BLACK, { single: true, slim: 0.25 });
+    face(paint, F, [0.62, 0.92], [0.06, 0.4], BLACK, { lift: 0.05 });
+    headAt = [0.7, 0.8];
+  } else if (b.front === 'round') {
+    roundLamp(0.76, 0.76, Math.min(0.105, tallF * 0.24));
+    face(paint, F, [-0.46, 0.46], [0.14, 0.6], BLACK, { single: true, slim: 0.7 });
+    face(fit, F, [-0.4, 0.4], [0.35, 0.39], 0.6, { single: true, proud: 0.016 });
+    headAt = [0.76, 0.76];
+  } else if (b.front === 'band') {
+    face(paint, F, [-0.95, 0.95], [0.46, 0.9], BLACK, { single: true });
+    roundLamp(0.81, 0.68, 0.085);
+    if (b.scoop) roundLamp(0.58, 0.68, 0.075);
+    for (const v of [0.6, 0.76]) face(fit, F, [-0.44, 0.44], [v, v + 0.02], 0.35, { single: true, proud: 0.016 });
+    face(paint, F, [-0.7, 0.7], [0.05, 0.28], BLACK, { single: true, slim: 0.2 });
+    face(fit, F, [-0.93, 0.93], [0.36, 0.41], b.scoop ? 0.6 : 0.12, { single: true, proud: 0.02 });
+    headAt = [0.78, 0.68];
+  } else if (b.front === 'box') {
+    face(paint, F, [0.55, 0.97], [0.56, 0.9], BLACK, { lift: 0.02 });
+    face(head, F, [0.6, 0.95], [0.6, 0.86], 0.6, { proud: 0.018, lift: 0.02 });
+    disc(head, F, 0.72, 0.74, Math.min(0.06, tallF * 0.1), 1, 0.026);
+    face(paint, F, [-0.5, 0.5], [0.5, 0.92], BLACK, { single: true, slim: 0.12 });
+    for (const v of [0.6, 0.7, 0.8]) face(fit, F, [-0.44, 0.44], [v, v + 0.025], 0.5, { single: true, proud: 0.016 });
+    face(paint, F, [-0.62, 0.62], [0.06, 0.32], BLACK, { single: true, slim: 0.15 });
+    face(paint, F, [0.72, 0.92], [0.1, 0.32], BLACK);
+    headAt = [0.77, 0.73];
+  } else {
+    face(paint, F, [0.42, 0.96], [0.66, 0.92], BLACK, { lift: 0.08 });
+    face(head, F, [0.48, 0.94], [0.72, 0.86], 0.8, { proud: 0.018, lift: 0.08 });
+    face(paint, F, [-0.36, 0.36], [0.08, 0.4], BLACK, { single: true, slim: 0.3 });
+    face(paint, F, [0.46, 0.94], [0.06, 0.5], BLACK, { lift: 0.06, slim: -0.3 });
+    headAt = [0.72, 0.82];
+  }
+  // A splitter: the dark lip that sets the nose down on the road.
+  face(paint, F, [-0.93, 0.93], [-0.02, 0.06], BLACK, { single: true, proud: 0.03 });
+
+  // ---- The tail ----
+  const R = ends.rear;
+  const tallR = R.high - R.low;
+  let tailAt: [number, number] = [0.76, 0.7];
+  const red = (x: [number, number], v: [number, number], bright: number, extra = {}) => face(tail, R, x, v, bright, { proud: 0.018, ...extra });
+  const lampRound = (x: number, v: number, r: number) => {
+    disc(paint, R, x, v, r * 1.2, BLACK, 0.012);
+    disc(tail, R, x, v, r, 1, 0.02);
+    disc(tail, R, x, v, r * 0.5, 0.45, 0.028);
+  };
+  if (b.rear === 'bar') {
+    face(paint, R, [-0.95, 0.95], [0.56, 0.86], BLACK, { single: true });
+    red([-0.92, 0.92], [0.7, 0.76], 0.8, { single: true });
+    red([0.56, 0.93], [0.62, 0.82], 1);
+  } else if (b.rear === 'block') {
+    face(paint, R, [0.52, 0.97], [0.54, 0.88], BLACK);
+    red([0.55, 0.95], [0.68, 0.85], 1);
+    red([0.55, 0.95], [0.57, 0.65], 0.5);
+  } else if (b.rear === 'tall') {
+    face(paint, R, [0.76, 0.97], [0.44, 0.97], BLACK);
+    red([0.79, 0.95], [0.66, 0.94], 1);
+    red([0.79, 0.95], [0.47, 0.62], 0.5);
+    tailAt = [0.87, 0.78];
+  } else if (b.rear === 'wide') {
+    face(paint, R, [-0.94, 0.94], [0.54, 0.86], BLACK, { single: true });
+    red([0.24, 0.55], [0.6, 0.8], 0.75);
+    red([0.59, 0.91], [0.6, 0.8], 1);
+    tailAt = [0.6, 0.7];
+  } else if (b.rear === 'triple') {
+    face(paint, R, [-0.95, 0.95], [0.5, 0.9], BLACK, { single: true });
+    for (const x of [0.48, 0.64, 0.8]) red([x, x + 0.12], [0.55, 0.86], x > 0.7 ? 1 : 0.8);
+    tailAt = [0.7, 0.7];
+  } else if (b.rear === 'quad') {
+    lampRound(0.8, 0.72, 0.085);
+    lampRound(0.56, 0.72, 0.085);
+    tailAt = [0.68, 0.72];
+  } else if (b.rear === 'round') {
+    lampRound(arched ? 0.76 : 0.7, 0.7, arched ? 0.085 : 0.06);
+  } else {
+    face(paint, R, [0.4, 0.97], [0.58, 0.88], BLACK, { lift: 0.03 });
+    red([0.43, 0.95], [0.74, 0.82], 1, { lift: 0.03 });
+    red([0.68, 0.95], [0.63, 0.69], 0.7, { lift: 0.03 });
+  }
+  // The number plate, the dark lower half of the bumper and its exhausts.
+  const plateV = b.rear === 'tall' ? 0.5 : 0.36;
+  const plateHalf = 0.24 / R.half;
+  face(paint, R, [-plateHalf * 1.15, plateHalf * 1.15], [plateV - 0.02, plateV + 0.13 / tallR], BLACK, { single: true, proud: 0.012 });
+  face(fit, R, [-plateHalf, plateHalf], [plateV, plateV + 0.11 / tallR], [0.66, 0.65, 0.58], { single: true, proud: 0.02 });
+  face(paint, R, [-0.9, 0.9], [-0.02, 0.26], BLACK, { single: true, slim: 0.2, proud: 0.014 });
+  for (const x of b.exhausts) {
+    const r = 0.05;
+    for (const s of [-1, 1]) {
+      const c = facePoint(R, s * x * R.half, R.low + 0.07);
+      for (let i = 0; i < 10; i++) {
+        const spin = (k: number, rr: number, z: number): P3 => [c[0] + Math.cos((k / 10) * Math.PI * 2) * rr, c[1] + Math.sin((k / 10) * Math.PI * 2) * rr, c[2] + z];
+        const out: P3 = [Math.cos(((i + 0.5) / 10) * Math.PI * 2), Math.sin(((i + 0.5) / 10) * Math.PI * 2), 0];
+        fit.quad(spin(i, r, 0.03), spin(i + 1, r, 0.03), spin(i + 1, r, -0.05), spin(i, r, -0.05), out, 0.5);
+        fit.quad(spin(i, r, -0.05), spin(i + 1, r, -0.05), spin(i + 1, r * 0.75, -0.05), spin(i, r * 0.75, -0.05), [0, 0, -1], 0.6);
+        fit.tri([c[0], c[1], c[2] - 0.03], spin(i, r * 0.76, -0.045), spin(i + 1, r * 0.76, -0.045), [0, 0, -1], 0.01);
+      }
+    }
+  }
+
+  // ---- The cabin ----
+  const [zA, zB, zC, zD] = b.cabin.at.map((t) => t * L);
+  const { roof, lean, taper } = b.cabin;
+  const roofLine = curve([[zD, top(zD) - 0.01], [zC, roof - 0.03], [(zB + zC) / 2, roof], [zB, roof - 0.02], [zA, top(zA) - 0.01]]);
+  const baseAt = (z: number) => b.cabin.base * (1 - taper * ease(z, zB, zD)) * (1 - 0.03 * ease(z, zB, zA));
+  const sideAt = (y: number, z: number) => baseAt(z) - Math.max(0, y - top(z)) * lean;
+  const sweep = ([x, y, z]: P3): P3 => {
+    const k = 0.2 * ease(z, zB - 0.1, zA) - 0.1 * ease(z, zC, zD);
+    return [x, y, z + k * (1 - (x / b.cabin.base) ** 2)];
+  };
+  /** Half the cabin's section: the belt, the side, the cant rail and the roof. */
+  const hoop = (z: number): [number, number][] => {
+    const y = Math.max(roofLine(z), top(z) - 0.01);
+    const tall = y - top(z);
+    // Tighter down the screen: this corner is the pillar, and a fat one is a helmet.
+    const r = clamp(tall * 0.4, 0.002, 0.075) * (1 - 0.62 * ease(z, zB - 0.05, zB + 0.2));
+    const crown = clamp(tall * 0.12, 0, 0.04);
+    const x = sideAt(y - r, z);
+    return [[baseAt(z), top(z) - 0.05], [x, y - r], [x - r * 0.45, y - r * 0.3], [x - r * 1.25, y], [(x - r * 1.25) * 0.5, y + crown * 0.75], [0, y + crown]];
+  };
+  const roofY = (x: number, z: number): number => {
+    const h = hoop(z);
+    for (let j = 3; j < 5; j++) if (Math.abs(x) >= h[j + 1][0]) return lerp(h[j + 1][1], h[j][1], (Math.abs(x) - h[j + 1][0]) / (h[j][0] - h[j + 1][0]));
+    return h[5][1];
+  };
+  const screen = (from: number, to: number, forward: number) => {
+    glass.patch(8, 8, (u, v) => {
+      const z = lerp(from, to, v);
+      const x = (u * 2 - 1) * (hoop(z)[3][0] - 0.008);
+      const p = sweep([x, roofY(x, z), z]);
+      return [p[0], p[1] + 0.012, p[2] + forward * 0.012];
+    }, [0, 0.6, forward]);
+  };
+
+  if (!b.open) {
+    const cuts = [zD, zC, zB, zA];
+    for (let i = 1; i < 22; i++) {
+      const z = lerp(zD, zA, i / 22);
+      if (cuts.every((c) => Math.abs(c - z) > 0.03)) cuts.push(z);
+    }
+    cuts.sort((p, q) => p - q);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const [h0, h1] = [hoop(cuts[i]), hoop(cuts[i + 1])];
+      for (let j = 0; j < 5; j++) {
+        for (const s of [-1, 1]) {
+          const at = (h: [number, number][], k: number, z: number): P3 => sweep([s * h[k][0], h[k][1], z]);
+          paint.quad(at(h0, j, cuts[i]), at(h1, j, cuts[i + 1]), at(h1, j + 1, cuts[i + 1]), at(h0, j + 1, cuts[i]), [s * (j < 3 ? 1 : 0.01), j < 1 ? 0.1 : 1, 0]);
+        }
+      }
+    }
+    screen(zA - 0.03, zB + 0.03, 1);
+    screen(zC - 0.04, lerp(zC, zD, b.backlight), -1);
+    // The side glass, one sheet from the screen pillar to the rear quarter.
+    const back = b.quarter < 0 ? lerp(zC, zB, -b.quarter) : lerp(zC, zD, b.quarter);
+    const side = (sheet: Sheet, z0: number, z1: number, slant0: number, slant1: number, proud: number, cols: number, shade: Shade) => {
+      for (const s of [-1, 1]) {
+        sheet.patch(cols, 3, (u, v) => {
+          const z = lerp(z0 + slant0 * v, z1 + slant1 * v, u);
+          const low = top(z) + 0.045;
+          const high = Math.max(low, hoop(z)[1][1] - 0.006);
+          const y = lerp(low, high, v);
+          const p = sweep([sideAt(y, z), y, z]);
+          return [s * (p[0] + proud), p[1], p[2]];
+        }, [s, 0.2, 0], shade);
+      }
+    };
+    side(glass, back, zA - 0.04, -b.slant, 0, 0.012, 14, 1);
+    for (const t of b.pillars) side(paint, t * L - 0.035, t * L + 0.035, 0, 0, 0.02, 1, BLACK);
+    // The dark moulding along the foot of the glass.
+    for (const s of [-1, 1]) {
+      paint.patch(14, 1, (u, v) => {
+        const z = lerp(back, zA - 0.06, u);
+        const y = top(z) + 0.022 + v * 0.03;
+        const p = sweep([sideAt(y, z), y, z]);
+        return [s * (p[0] + 0.016), p[1], p[2]];
+      }, [s, 0, 0], BLACK);
+    }
+    if (b.cladding && b.pillars.length > 0) {
+      // Roof rails, on the tall one that has a roof long enough for them.
+      for (const s of [-1, 1]) paint.box([s * (hoop(zC)[3][0] - 0.03), roof + 0.035, (zB + zC) / 2], [0.04, 0.035, (zB - zC) * 0.92], 0.04);
+    }
+  } else {
+    // A screen in a dark frame, two seats with a hoop behind each, and a wheel.
+    const wide = b.cabin.base * (arched ? 0.94 : 0.9);
+    const lean2 = zA - zB;
+    const pane = (u: number, v: number, inset: number): P3 => {
+      const x = (u * 2 - 1) * (wide - v * (roof - top(zA)) * lean - inset);
+      return [x, lerp(top(zA) + 0.01, roof, v), zA - v * lean2 + 0.16 * (1 - (x / wide) ** 2) - 0.05];
+    };
+    glass.patch(8, 2, (u, v) => pane(u, v, 0), [0, 0.5, 1]);
+    glass.patch(8, 2, (u, v) => { const p = pane(u, v, 0); return [p[0], p[1], p[2] - 0.012]; }, [0, -0.5, -1]);
+    for (let i = 0; i < 8; i++) {
+      const [p, q] = [pane(i / 8, 1, 0), pane((i + 1) / 8, 1, 0)];
+      paint.box([(p[0] + q[0]) / 2, roof + 0.01, (p[2] + q[2]) / 2], [Math.abs(q[0] - p[0]) + 0.01, 0.035, 0.05], BLACK);
+    }
+    const floor = b.well![2];
+    const hide: Shade = [0.16, 0.09, 0.055];
+    const seatZ = b.well![0] * L + 0.32;
+    for (const s of [-1, 1]) {
+      const x = s * b.cabin.base * 0.47;
+      const broad = b.cabin.base * 0.66;
+      fit.box([x, floor + 0.1, seatZ + 0.2], [broad, 0.18, 0.44], hide);
+      fit.box([x, floor + (roof - floor) * 0.42, seatZ - 0.08], [broad, (roof - floor) * 0.72, 0.15], hide, 0.86);
+      fit.box([x, roof - 0.06, seatZ - 0.1], [broad * 0.5, 0.15, 0.1], hide, 0.8);
+      fit.box([x, roof + 0.01, seatZ - 0.24], [broad * 0.8, 0.035, 0.05], 0.3);
+      for (const k of [-1, 1]) fit.box([x + k * broad * 0.38, (floor + roof) / 2, seatZ - 0.24], [0.04, roof - floor, 0.05], 0.3);
+    }
+    fit.box([0, top(zA) - 0.05, b.well![1] * L - 0.06], [b.cabin.base * 1.8, 0.14, 0.16], 0.03);
+  }
+
+  // ---- Shut lines, handles, mirrors ----
+  const beltY = (z: number) => top(z) - 0.045;
+  if (arched) {
+    const thin = 0.011;
+    const footY = (z: number) => Math.max(under(z) + 0.13, archTop(z) + 0.02);
+    for (const t of b.doors) {
+      const z = t * L;
+      flankPatch(paint, [z - thin, z + thin], (zz, v) => lerp(footY(zz), beltY(zz), v), SEAM, 0.006, 0, 1, 7);
+    }
+    const [first, last] = [b.doors[0] * L, b.doors[b.doors.length - 1] * L];
+    flankPatch(paint, [last, first], (zz, v) => footY(zz) + v * thin * 2, SEAM, 0.006, 0, 8, 1);
+    // The handle, near the back edge of each door.
+    for (const t of b.doors.slice(1)) {
+      const z = t * L;
+      flankPatch(paint, [z + 0.07, z + 0.25], (zz, v) => under(zz) + (top(zz) - under(zz)) * 0.78 + v * 0.035, 0.12, 0.022, 0, 1, 1);
+    }
+    // Sills: black, and deeper where there is cladding.
+    const sillTop = b.cladding ? 0.14 : 0.075;
+    flankPatch(paint, [axles[0].z + archR + 0.01, axles[1].z - archR - 0.01], (zz, v) => under(zz) + v * sillTop, BLACK, 0.012, 0, 8, 1);
+    // An edge round each arch: a black lip, wide on the tall ones.
+    const lip = b.cladding ? 0.075 : 0.022;
+    for (const axle of axles) {
+      for (const s of [-1, 1]) {
+        paint.patch(16, 1, (u, v) => {
+          const a = Math.PI * u;
+          const r = archR - 0.004 + lip * v;
+          const z = axle.z - Math.cos(a) * r;
+          const y = Math.min(b.tyre + Math.sin(a) * r, top(z) + axle.haunch * near(z, axle) - 0.05);
+          return onFlank(s, y, z, 0.012);
+        }, [s, 0, 0], b.cladding ? 0.05 : BLACK);
+      }
+    }
+    // Bonnet and boot lines.
+    if (!b.open || b.front === 'round') {
+      for (const s of [-1, 1]) {
+        const x = halfAt(axles[1].z) * 0.76;
+        deckPatch(paint, [s * x - thin, s * x + thin], [zA + 0.02, L * 0.465], SEAM, 0.006, 1, 10);
+      }
+      deckPatch(paint, [-halfAt(L * 0.465) * 0.76, halfAt(L * 0.465) * 0.76], [L * 0.465 - thin, L * 0.465 + thin], SEAM, 0.006, 10, 1);
+    }
+    const lid = Math.max(zD - 0.05, -L * 0.42);
+    if (!b.well && zD > -L * 0.44) deckPatch(paint, [-HW * 0.7, HW * 0.7], [lid - thin, lid + thin], SEAM, 0.006, 10, 1);
+  }
+  for (const s of [-1, 1]) {
+    const z = zA - (b.open ? 0.02 : 0.24);
+    const x = b.cabin.base + (arched ? 0.09 : 0.06);
+    const y = top(z) + 0.09;
+    const big = b.cladding ? 1.35 : 1;
+    paint.box([s * (x - 0.06), y - 0.045, z + 0.01], [0.16, 0.03, 0.06], BLACK);
+    paint.box([s * (x + 0.05), y, z], [0.19 * big, 0.12 * big, 0.1], 1, 0.8);
+    fit.box([s * (x + 0.05), y, z - 0.052], [0.15 * big, 0.085 * big, 0.006], [0.3, 0.34, 0.4]);
+  }
+
+  // ---- What only some have ----
+  if (b.stripe && !cop) {
+    const back = zD - 0.02;
+    for (const s of [-1, 1]) {
+      const x: [number, number] = [s * 0.075, s * 0.27];
+      deckPatch(fit, x, [zA + 0.02, L * 0.49], STRIPE, 0.012, 2, 14);
+      if (!b.open || back > -L * 0.4) deckPatch(fit, x, [-L * 0.49, Math.min(back, b.well ? b.well[0] * L - 0.03 : back)], STRIPE, 0.012, 2, 6);
+      if (!b.open) {
+        fit.patch(2, 6, (u, v) => {
+          const z = lerp(zC, zB, v);
+          const xx = lerp(x[0], x[1], u);
+          return [xx, roofY(xx, z) + 0.01, sweep([xx, 0, z])[2]];
+        }, UP, STRIPE);
+      }
+    }
+  }
+  if (b.scoop) {
+    const z = lerp(zA, L * 0.5, 0.42);
+    paint.box([0, top(z) + 0.05, z], [0.5, 0.09, 0.5], 1, 0.86);
+    paint.box([0, top(z) + 0.055, z + 0.235], [0.4, 0.045, 0.03], BLACK);
+  }
+  if (b.gill === 'vent') {
+    const z = axles[1].z - archR - 0.13;
+    for (const k of [0, 1]) flankPatch(paint, [z - 0.045 - k * 0.12, z + 0.02 - k * 0.12], (zz, v) => lerp(under(zz) + 0.24, beltY(zz) - 0.12, v), BLACK, 0.01, -0.06, 1, 4);
+  } else if (b.gill === 'intake') {
+    const z = axles[0].z + archR + 0.12;
+    flankPatch(paint, [z, z + 0.3], (zz, v) => {
+      const open = clamp(1.15 - (zz - z) / 0.42, 0.2, 1);
+      const [lo, hi] = [under(zz) + 0.18, beltY(zz) - 0.08];
+      const mid = (lo + hi) / 2;
+      return mid + (v - 0.5) * (hi - lo) * open;
+    }, BLACK, 0.012, 0.1, 4, 4);
+  }
+  if (b.wing) {
+    const [up, chord, across] = b.wing;
+    const z = -L * 0.455;
+    const y = top(z) + up;
+    const w = HW * 2 * across;
+    paint.box([0, y, z], [w, 0.035, chord], 1, 0.94);
+    for (const s of [-1, 1]) {
+      paint.box([s * w * 0.5, y - 0.02, z], [0.03, 0.13, chord * 1.1], BLACK);
+      paint.box([s * w * 0.32, y - up / 2, z + 0.02], [0.035, up, chord * 0.5], BLACK);
+    }
+  }
+  if (b.exhausts.length === 0 && b.open) {
+    // Side pipes.
+    for (const s of [-1, 1]) fit.box([s * (HW - 0.01), b.sill + 0.06, 0.0], [0.1, 0.1, L * 0.3], 0.55, 0.7);
+  }
+  if (b.well && !b.open) {
+    // The lip round a bed, in black, and a tailgate handle.
+    flankPatch(paint, [b.well[0] * L, b.well[1] * L], (zz, v) => top(zz) - 0.05 + v * 0.03, BLACK, 0.012, 0, 6, 1);
+    face(paint, R, [-0.14, 0.14], [0.82, 0.88], BLACK, { single: true });
+    face(paint, R, [-0.72, 0.72], [0.44, 0.45], SEAM, { single: true });
+  } else if (b.rear === 'tall') {
+    face(paint, R, [-0.7, 0.7], [0.9, 0.915], SEAM, { single: true });
+  }
+  if (!arched) {
+    for (const axle of axles) {
+      const inX = halfAt(axle.z) * 0.8;
+      for (const s of [-1, 1]) {
+        // Two arms to each wheel, and a guard over it that is the paint's.
+        for (const [y, dz] of [[b.tyre * 0.75, 0.14], [b.tyre * 0.75, -0.14], [b.tyre * 1.35, 0]]) {
+          const mid = (inX + b.outrigger) / 2;
+          paint.box([s * mid, y, axle.z + dz], [b.outrigger - inX, 0.035, 0.045], 0.12);
+        }
+        const half = b.tread * 0.56;
+        paint.patch(12, 1, (u, v) => {
+          const a = lerp(0.12, 0.88, u) * Math.PI;
+          const r = b.tyre * 1.16;
+          return [s * (b.outrigger + 0.02) + (v * 2 - 1) * half, b.tyre + Math.sin(a) * r, axle.z + Math.cos(a) * r];
+        }, [0, 1, 0]);
+        paint.patch(12, 1, (u, v) => {
+          const a = lerp(0.12, 0.88, u) * Math.PI;
+          const r = b.tyre * (1.16 - 0.09 * v);
+          return [s * (b.outrigger + 0.02 + half), b.tyre + Math.sin(a) * r, axle.z + Math.cos(a) * r];
+        }, [s, 0, 0], 0.7);
+      }
+    }
+  }
+
+  // ---- What the police add ----
+  if (cop) {
+    const [first, last] = [(b.doors[0] ?? 0.1) * L, (b.doors[b.doors.length - 1] ?? -0.1) * L];
+    flankPatch(fit, [last + 0.02, first - 0.02], (zz, v) => lerp(under(zz) + 0.16, beltY(zz), v), 0.62, 0.01, 0, 6, 7);
+    flankPatch(fit, [last + 0.05, first - 0.05], (zz, v) => under(zz) + (top(zz) - under(zz)) * (0.46 + 0.07 * v), [0.02, 0.07, 0.3], 0.018, 0, 6, 1);
+    // A push bar on the nose, and the foot the lightbar stands on.
+    const z = L / 2 - b.nose.rake * tallF * 0.5 + 0.07;
+    for (const s of [-1, 1]) fit.box([s * 0.27, F.low + tallF * 0.48, z], [0.06, tallF * 0.95, 0.07], 0.03);
+    for (const v of [0.3, 0.72]) fit.box([0, F.low + tallF * v, z + 0.01], [0.78, 0.055, 0.05], 0.03);
+    fit.box([0, roof + 0.055, (zB + zC) / 2], [1.02, 0.05, 0.2], 0.03);
+  }
+
+  const wheels: Shapes['wheels'] = [];
+  for (const side of [-1, 1]) {
+    const geometry = wheelGeometry(b.tyre, b.tread, b.rim, side, scale);
+    for (const axle of axles) {
+      const x = arched ? halfAt(axle.z) - b.tread / 2 - 0.008 : b.outrigger;
+      wheels.push({ geometry, at: [side * x * scale, b.tyre * scale, axle.z * scale] });
+    }
+  }
+  const spot = (e: typeof ends.front, [x, v]: [number, number]): P3 =>
+    facePoint(e, x * e.half, e.low + v * (e.high - e.low), 0.05).map((k) => k * scale) as P3;
+  return {
+    body: paint.build(scale),
+    glass: glass.build(scale, 0.9),
+    fittings: fit.build(scale),
+    head: head.build(scale),
+    tail: tail.build(scale),
+    wheels,
+    lamps: { head: spot(F, headAt), tail: spot(R, tailAt), size: 0.42 * scale },
+  };
+}
+
+const made = new Map<string, Shapes>();
+
+/** The materials every car shares; only paint and lamps change car by car. */
+const finish = new Map<string, THREE.Material>();
+function shared(kind: 'glass' | 'fittings' | 'wheel'): THREE.Material {
+  const key = `${kind}${CAR_PAINT.clearcoat}`;
+  let m = finish.get(key);
+  if (!m) {
+    if (kind !== 'glass') m = new THREE.MeshLambertMaterial({ vertexColors: true });
+    else if (CAR_PAINT.clearcoat) {
+      // Dark, and a mirror for the sky: physical because `CityView.flagMeshes`
+      // gives those the city's environment map. Not so smooth that the sun
+      // comes off it as a white-hot patch, which is what bloom made of it.
+      m = new THREE.MeshPhysicalMaterial({ color: '#0b1119', roughness: 0.16, metalness: 0.45, envMapIntensity: 1 });
+    } else m = new THREE.MeshPhongMaterial({ color: '#141a26', shininess: 60, specular: '#56657a' });
+    finish.set(key, m);
+  }
+  return m;
 }
 
 /**
  * Build one car's meshes, sized off `width`, sitting on y = 0.
  *
  * Returned as parts rather than a group so the caller decides what goes in and
- * in what order - the pool leans on the body being a car's first child, and a
- * cop needs to slip a door band in between. Every geometry is in the car's own
- * space, so none of the meshes is moved from the origin.
+ * in what order: the pool leans on the body being a car's first child.
  */
-export function carParts(width: number, aspect: number, style: CarBody = 'coupe'): CarParts {
+export function carParts(width: number, style: CarBody = 'coupe', cop = false): CarParts {
   const b = BODIES[style];
-  const w = width;
-  const length = w * 1.9 * b.length;
-  const height = w * aspect * 0.62 * b.height;
-  // A road car's wheel is about a third of its width across. A quarter, which
-  // is what this had first, is a wheel taller than the body it is under.
-  const tyre = w * b.tyre;
-  // The body's underside sits below the axle line, which is what stops a car
-  // reading as a box balanced on four wheels.
-  const floor = w * 0.175 * 0.66 * b.lift;
-  const half = w * b.width * 0.47;
-  const wheelZ = length * 0.32;
-
-  // The deck line along the car, tail (0) to nose (1), as a share of the
-  // height: the boot, the cowl where the screen starts, the bonnet falling away.
-  const noseY = 1 - b.nose - 0.1;
-  const deck: [number, number][] = b.bed
-    ? [[0, 0.62], [0.4, 0.62], [0.44, 0.97], [0.7, 1], [0.86, (1 + noseY) / 2], [1, noseY]]
-    : [[0, b.tail - 0.04], [0.14, b.tail], [0.36, 1], [0.62, 1], [0.84, (1 + noseY) / 2], [1, noseY]];
-  const deckAt = (z: number) => floor + height * keyed(deck, z / length + 0.5);
-
-  // The shell: 26 stations, each fifteen points round (seven up each side and
-  // one on the crown). The plan rounds in over the last third at each end and
-  // the underside lifts there too, which is the approach and departure angle.
-  // The flank swells over each wheel, and the deck is crowned a little, which
-  // is most of the difference between a moulded car and a lofted box.
-  const rings: V3[][] = [];
-  const stations = 26;
-  for (let i = 0; i <= stations; i++) {
-    const t = i / stations;
-    const z = (t - 0.5) * length;
-    const u = Math.abs(2 * t - 1);
-    const plan = u < 0.7 ? 1 : 1 - 0.2 * ((u - 0.7) / 0.3) ** 2;
-    const haunch = 1 + 0.04 * Math.exp(-(((Math.abs(z) - wheelZ) / (length * 0.13)) ** 2));
-    const hw = half * plan * haunch;
-    const top = deckAt(z);
-    const lift = u < 0.8 ? 0 : 0.14 * ((u - 0.8) / 0.2) ** 2;
-    const bottom = floor + height * lift;
-    const span = top - bottom;
-    const sh = hw * b.taper * 0.93;
-    const crown = height * 0.03;
-    const left: V3[] = [
-      [-hw * 0.86, bottom, z],
-      [-hw * 0.98, bottom + span * 0.06, z],
-      [-hw, bottom + span * 0.25, z],
-      [-hw, bottom + span * 0.55, z],
-      [-hw * 0.975, bottom + span * 0.8, z],
-      [-sh, top - span * 0.04, z],
-      [-sh * 0.55, top + crown * 0.7, z],
-    ];
-    rings.push([...left, [0, top + crown, z], ...left.map(([x, y, zz]): V3 => [-x, y, zz]).reverse()]);
+  const scale = width / REFERENCE_WIDTH;
+  const key = `${style}:${width}:${cop}`;
+  let shapes = made.get(key);
+  if (!shapes) {
+    shapes = cut(b, scale, cop);
+    made.set(key, shapes);
   }
-  const painted: THREE.BufferGeometry[] = [loft(rings)];
-
-  // The greenhouse, as four rings: the screen's foot, the roof's front edge,
-  // the roof's back edge and the rear glass's foot. At the two feet the top
-  // edge sits on the base, so the side glass is a triangle there and the
-  // windscreen is the slope between the first ring and the second.
-  const cLen = length * b.glassLength;
-  const cMid = length * b.glassAt;
-  const zA = cMid + cLen / 2;
-  const zB = cMid + (cLen / 2) * b.roofFront;
-  const zC = cMid - (cLen / 2) * b.roofBack;
-  const zD = cMid - cLen / 2;
-  const roofY = floor + height * (1 + b.glassHeight / 2);
-  const baseHalf = half * 0.8;
-  const roofHalf = half * 0.58;
-  const foot = (z: number): V3[] => {
-    const y = deckAt(z) - height * 0.02;
-    return [[-baseHalf, y, z], [-baseHalf * 0.96, y + 1, z], [baseHalf * 0.96, y + 1, z], [baseHalf, y, z]];
-  };
-  const crown = (z: number): V3[] => {
-    const y = deckAt(z) - height * 0.02;
-    return [[-baseHalf, y, z], [-roofHalf, roofY, z], [roofHalf, roofY, z], [baseHalf, y, z]];
-  };
-  const cabin = [foot(zA), crown(zB), crown(zC), foot(zD)];
-  const glassGeometry = loft(cabin).toNonIndexed();
-  glassGeometry.computeVertexNormals();
-
-  // A side panel over part of the cabin's flank, between two of its rings,
-  // pushed out a hair so it paints over the glass rather than fighting it.
-  const standoff = w * 0.006;
-  const flank = (from: V3[], to: V3[], u0: number, u1: number, sign: number): THREE.BufferGeometry => {
-    const lerp = (p: V3, q: V3, u: number): V3 => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u];
-    // Left side is points 0 and 1 of a ring, right side is 3 and 2.
-    const lo = sign < 0 ? [0, 1] : [3, 2];
-    const pts = [
-      lerp(from[lo[0]], to[lo[0]], u0), lerp(from[lo[1]], to[lo[1]], u0),
-      lerp(from[lo[1]], to[lo[1]], u1), lerp(from[lo[0]], to[lo[0]], u1),
-    ].map((p): V3 => [p[0] + sign * standoff, p[1], p[2]]);
-    return panel(pts[0], pts[1], pts[2], pts[3], [sign, 0, 0]);
-  };
-  const [, rB, rC, rD] = cabin;
-  if (!b.open) {
-    // The roof: a thin plate on the crown, a little wider than the glass under it.
-    const lip = w * 0.01;
-    const plate = (z: number): V3[] => [
-      [-roofHalf - lip, roofY - height * 0.04, z],
-      [-roofHalf - lip, roofY + lip, z],
-      [roofHalf + lip, roofY + lip, z],
-      [roofHalf + lip, roofY - height * 0.04, z],
-    ];
-    painted.push(loft([plate(zB + lip), plate(zC - lip)]));
-    for (const sign of [-1, 1]) {
-      // The rear quarter: a solid pillar from the roof's back edge forwards
-      // along the rear slope by `pillar`.
-      if (b.pillar > 0) painted.push(flank(rC, rD, 0, b.pillar, sign));
-      if (b.bpillar) painted.push(flank(rB, rC, 0.46, 0.54, sign));
-    }
-  } else {
-    // No roof: the screen's header and the sheet behind the seats are paint.
-    const lip = w * 0.01;
-    const header = (z: number): V3[] => [
-      [-roofHalf - lip, roofY - height * 0.03, z],
-      [-roofHalf - lip, roofY + lip, z],
-      [roofHalf + lip, roofY + lip, z],
-      [roofHalf + lip, roofY - height * 0.03, z],
-    ];
-    painted.push(loft([header(zB + lip), header(zC - lip)]));
-    painted.push(panel(rC[1], rC[2], rD[2], rD[1], [0, 0, -1]));
-  }
-
-  const bodyMaterial = CAR_PAINT.clearcoat
-    ? new THREE.MeshPhysicalMaterial({
-        roughness: 0.6,
-        metalness: 0.05,
-        envMapIntensity: 0.6,
-        clearcoat: 0.3,
-        clearcoatRoughness: 0.55,
-        specularIntensity: 0.15,
-      })
-    : new THREE.MeshLambertMaterial();
-  const shell = mergeGeometries(painted.map((g) => g.toNonIndexed()))!;
-  // Baked shading: the paint is multiplied by a colour per vertex, darker low
-  // on the flank and towards the ends, which is the dirt and shadow a sunlit
-  // car has under its sills. It costs nothing at run time, and the pool's
-  // repaint still works because the material's own colour multiplies it.
-  const at = shell.attributes.position as THREE.BufferAttribute;
-  const shade = new Float32Array(at.count * 3);
-  for (let i = 0; i < at.count; i++) {
-    const low = THREE.MathUtils.smoothstep(at.getY(i), floor, floor + height * 0.55);
-    const end = THREE.MathUtils.smoothstep(Math.abs(at.getZ(i)), length * 0.4, length * 0.5);
-    const k = 0.55 + 0.45 * low - 0.1 * end;
-    shade.set([k, k, k], i * 3);
-  }
-  shell.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-  bodyMaterial.vertexColors = true;
-  const body = new THREE.Mesh(shell, bodyMaterial);
-
-  const glass = new THREE.Mesh(
-    glassGeometry,
-    // Dark and slightly shiny. Phong rather than Lambert for one small mesh:
-    // glass with no specular is a black hole where a windscreen should be.
-    new THREE.MeshPhongMaterial({
-      color: '#141a26',
-      shininess: 70,
-      specular: '#8fa8c8',
-      flatShading: true,
-    }),
-  );
-
-  // One geometry and one material shared by all four wheels: they are
-  // identical, and four of anything is worth not allocating four times.
-  const wheelGeometry = new THREE.CylinderGeometry(tyre, tyre, w * 0.17, 12);
-  wheelGeometry.rotateZ(Math.PI / 2);
-  const wheelMaterial = new THREE.MeshLambertMaterial({ color: '#15161a' });
-  // The rim is a pale disc standing a hair proud of the tyre's sidewall, with
-  // a dark dish in it, which is enough to read as a wheel at chase distance.
-  const rimGeometry = new THREE.CylinderGeometry(tyre * 0.62, tyre * 0.62, w * 0.178, 10).rotateZ(Math.PI / 2);
-  const rimMaterial = new THREE.MeshLambertMaterial({ color: '#aab0b9' });
-  const dishGeometry = new THREE.CylinderGeometry(tyre * 0.4, tyre * 0.4, w * 0.184, 5).rotateZ(Math.PI / 2);
-  const dishMaterial = new THREE.MeshLambertMaterial({ color: '#30343b' });
-  // A wheel sits so its outer face stands just proud of the swollen flank; a
-  // frame's stand clear of the body altogether.
-  const wheelX = b.track * w < half ? half * 1.04 - w * 0.07 : b.track * w;
-  const wheels: THREE.Mesh[] = [];
-  for (const side of [-1, 1]) {
-    for (const end of [-1, 1]) {
-      const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
-      // Just inside the flank, so the car sits on its wheels rather than
-      // beside them, and set in from the ends: overhang is what makes a car
-      // look like a van.
-      wheel.position.set(side * wheelX, tyre, end * wheelZ);
-      wheel.add(new THREE.Mesh(rimGeometry, rimMaterial), new THREE.Mesh(dishGeometry, dishMaterial));
-      // The view finds them by this to steer and spin them (carmotion.ts).
-      wheel.userData.wheel = true;
-      wheels.push(wheel);
-    }
-  }
-
-  const extras: THREE.Mesh[] = [];
-  const trim = new THREE.MeshLambertMaterial({ color: '#0e0f13' });
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-    // Anything in the body's paint shares its vertex-colour material, so it
-    // needs the attribute too, or it renders black.
-    if (material === bodyMaterial) {
-      geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3).fill(1), 3));
-    }
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    extras.push(mesh);
-    return mesh;
-  };
-
-  // Wheel arches: the dark gap round a tyre, drawn as the top half of a disc
-  // on the flank. A frame's wheels stand outside its body, so it has none.
-  if (b.track * w < half) {
-    // No taller than the flank above the axle: a low car's wheel is nearly as
-    // tall as its body, and a full-size arch is then a black blot.
-    const arch = new THREE.CircleGeometry(Math.min(tyre * 1.1, (deckAt(wheelZ) - tyre) * 0.85), 12, 0, Math.PI);
-    for (const side of [-1, 1]) {
-      for (const end of [-1, 1]) {
-        const mesh = add(arch.clone().rotateY((side * Math.PI) / 2), trim, side * (half * 1.04 + 1), tyre, end * wheelZ);
-        mesh.name = 'arch';
-      }
-    }
-  }
-
-  // Door shut lines and a sill: thin dark marks on the flank, so a side reads
-  // as doors rather than one slab. Only on closed cars with a real cabin.
-  if (!b.open && !b.bed) {
-    const lineH = height * 0.42;
-    for (const side of [-1, 1]) {
-      for (const k of [0.3, -0.16]) {
-        add(new THREE.BoxGeometry(2, lineH, w * 0.012), trim, side * (half * 1.0 + 1), floor + height * 0.28 + lineH / 2, cMid + cLen * k);
-      }
-      add(new THREE.BoxGeometry(2, height * 0.05, length * 0.46), trim, side * (half * 0.99 + 1), floor + height * 0.17, 0);
-    }
-  }
-
-  // Bumpers and the grille: dark, a little proud of the ends.
-  const endW = half * 1.62;
-  for (const end of [-1, 1]) {
-    add(new THREE.BoxGeometry(endW, height * 0.17, length * 0.03), trim, 0, floor + height * 0.2, end * length * 0.495);
-  }
-  add(new THREE.BoxGeometry(w * 0.32, height * 0.1, length * 0.03), trim, 0, floor + height * 0.4, length * 0.497);
-
-  // Door mirrors, in the body's paint (the same material, so one repaint
-  // colours them), at the foot of the screen.
-  for (const side of [-1, 1]) {
-    add(new THREE.BoxGeometry(w * 0.07, height * 0.09, length * 0.035), bodyMaterial, side * (baseHalf + w * 0.04), deckAt(zA) + height * 0.04, zA - length * 0.04);
-  }
-
-  // The stretch of the car that is road-facing from behind, which is where the
-  // chase camera spends the whole game: a plate between the tail lamps and a
-  // pair of exhaust tips under the bumper.
-  add(new THREE.BoxGeometry(w * 0.21, height * 0.08, 2), new THREE.MeshLambertMaterial({ color: '#d9d6c8' }), 0, floor + height * 0.35, -length * 0.5 - 1);
-  const pipe = new THREE.CylinderGeometry(w * 0.03, w * 0.03, length * 0.05, 8).rotateX(Math.PI / 2);
-  const steel = new THREE.MeshLambertMaterial({ color: '#8d9299' });
-  for (const side of [-1, 1]) add(pipe, steel, side * w * 0.2, floor + height * 0.08, -length * 0.5);
-
-  // Racing stripes: two thin runs along the deck, over the bonnet and over
-  // the boot, left off the roof so the glass line stays clean.
-  if (b.stripe) {
-    const white = new THREE.MeshLambertMaterial({ color: '#eceef0' });
-    const run = (z0: number, z1: number, side: number) => {
-      const rows: V3[][] = [];
-      for (let i = 0; i <= 6; i++) {
-        const z = z0 + ((z1 - z0) * i) / 6;
-        const y = deckAt(z);
-        const x0 = side * w * 0.045;
-        const x1 = side * w * 0.115;
-        rows.push([[x0, y - 3, z], [x0, y + w * 0.006, z], [x1, y + w * 0.006, z], [x1, y - 3, z]]);
-      }
-      add(loft(rows), white, 0, 0, 0);
-    };
-    for (const side of [-1, 1]) {
-      run(zA, length * 0.5 - 4, side);
-      run(-length * 0.5 + 4, zD, side);
-    }
-  }
-
-  // A load bed: a dark floor and low painted walls round it, on the deck the
-  // lowered tail leaves behind the cab.
-  if (b.bed) {
-    const bedLength = length * 0.4;
-    const zBed = -length * 0.5 + bedLength / 2 + length * 0.01;
-    const yBed = deckAt(zBed);
-    const wall = height * 0.14;
-    add(new THREE.BoxGeometry(half * 1.8, height * 0.02, bedLength), trim, 0, yBed + 1, zBed);
-    for (const side of [-1, 1]) {
-      add(new THREE.BoxGeometry(w * 0.05, wall, bedLength), bodyMaterial, side * half * 0.93, yBed + wall / 2, zBed);
-    }
-    add(new THREE.BoxGeometry(half * 1.94, wall, w * 0.05), bodyMaterial, 0, yBed + wall / 2, -length * 0.5 + w * 0.03);
-    add(new THREE.BoxGeometry(half * 1.94, wall, w * 0.05), bodyMaterial, 0, yBed + wall / 2, zBed + bedLength / 2);
-  }
-
-  // A wing, on two posts, over the boot.
-  if (b.spoiler > 0) {
-    const zw = -length * 0.46;
-    const yw = deckAt(zw) + height * b.spoiler;
-    add(new THREE.BoxGeometry(w * 0.84 * b.width, height * 0.06, length * 0.1), bodyMaterial, 0, yw, zw);
-    for (const side of [-1, 1]) {
-      add(new THREE.BoxGeometry(w * 0.05, height * b.spoiler, length * 0.03), trim, side * w * 0.3, yw - (height * b.spoiler) / 2, zw);
-    }
-  }
-
+  const bodyMaterial = CAR_PAINT.clearcoat ? lacquer() : new THREE.MeshLambertMaterial({ vertexColors: true });
+  const wheels = shapes.wheels.map(({ geometry, at }) => {
+    const wheel = new THREE.Mesh(geometry, shared('wheel'));
+    wheel.position.set(...at);
+    // The view finds them by this to steer and spin them (carmotion.ts).
+    wheel.userData.wheel = true;
+    wheel.userData.tyreRadius = b.tyre * scale;
+    return wheel;
+  });
+  const extras = [new THREE.Mesh(shapes.fittings, shared('fittings'))];
+  const lens = (geometry: THREE.BufferGeometry) => new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  const belt = Math.max(...b.deck.map(([, y]) => y));
   return {
-    body,
-    glass,
+    body: new THREE.Mesh(shapes.body, bodyMaterial),
+    glass: new THREE.Mesh(shapes.glass, shared('glass')),
     wheels,
     extras,
-    roof: roofY,
-    width: w,
-    length,
-    height,
-    floor,
+    headlights: lens(shapes.head),
+    tailLights: lens(shapes.tail),
+    lamps: shapes.lamps,
+    roof: b.cabin.roof * scale,
+    roofAt: ((b.cabin.at[1] + b.cabin.at[2]) / 2) * b.length * scale,
+    width,
+    length: b.length * scale,
+    height: (belt - b.sill) * scale,
+    floor: b.sill * scale,
   };
 }

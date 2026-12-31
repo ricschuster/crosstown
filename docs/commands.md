@@ -28,6 +28,9 @@ Looking (every real bug in the city so far was found by looking, not by a test):
   `-- --terrain` is the land alone, `-- --seed N` another seed
 - `npm run cityshot` - the 3D city from fixed viewpoints, own server;
   `-- --view at --at x,z,heading` stands the car anywhere
+- `node tools/carsheet.mjs OUT.png` - every car body on one contact sheet, drawn by
+  the game itself, with each one's draw calls and triangles; `HOUR`, `NAMES` and
+  `ANGLES` narrow it. Run it after touching `scene/carbodies.ts` or `carshape.ts`
 - `npm run soundcheck` - guard: the game's sound rendered offline and measured
   (clipping, NaN, loudness, pitch against revs, silence when paused or muted,
   voices let go, the music's loop points and changes); `-- --out <dir>` also

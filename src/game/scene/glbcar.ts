@@ -54,7 +54,7 @@ const FLAKE_SCALE = 0.4;      // cells per model unit: 2.5 units is 0.7 cm at 35
 const FLAKE_TILT = 0.12;
 const FLAKE_SHINE = 0.06;
 
-function lacquer(): THREE.MeshPhysicalMaterial {
+export function lacquer(): THREE.MeshPhysicalMaterial {
   // Wear (#620 2d): 0 is a clean coat, 1 is a wreck. The view sets it from the sim's damage.
   const wear = { value: 0 };
   const material = new THREE.MeshPhysicalMaterial({
