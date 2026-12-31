@@ -12,7 +12,7 @@ describe('a bug report', () => {
       saves: true,
       game: { car: 'Kestrel', x: 10.4, z: -3.2, hour: 13.25, rep: 900, beaten: 1, doing: 'police clear' },
     });
-    expect(text).toMatch(/^Crosstown \d+\.\d+\.\d+ \(.+\)/);
+    expect(text).toMatch(/^Crosstown \d+\.\d+\.\d+(-[a-z]+\.\d+)? \(.+\)/);
     expect(text).toContain('Test GPU');
     expect(text).toContain('Kestrel at 10, -3');
     // Nothing here may look like an address of any kind.

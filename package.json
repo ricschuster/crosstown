@@ -1,7 +1,7 @@
 {
   "name": "crosstown",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0-alpha.1",
   "type": "module",
   "description": "An open-world arcade street racer set in Kestrel Bay, a city generated from a seed.",
   "engines": {

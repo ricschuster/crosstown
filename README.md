@@ -27,22 +27,20 @@ a glance behind. None of that has to be read here: **Tab** holds the map open,
 and the map carries a legend for every marker and the same list of keys.
 
 Speed, nitrous, heat, Rep, takedowns and a heading-up minimap are drawn over
-the world, and the police radio calls a roadblock before you can see it and air
-support before you can hear it, as subtitles down the left. It is a tell, not
-decoration.
+the world, and the police radio calls a roadblock before you can see it, as
+subtitles down the left. It is a tell, not decoration.
 
 Rep is earned from everything - takedowns, roadblocks gone through, cars
 threaded at speed, and every second you stay at large - and everything is worth
-more while they are chasing you. Ninety billboards are scattered across the
-city to smash and twenty-five speed cameras to be clocked by, and seven more
-cars are parked around it: drive into one and it is yours, no menu and no
-money. Six events run through the city, unlocked by Rep - three laps of real
-streets against a field of six, or a single lap scored on the average speed you
-held over it. Once you have a little Rep, ambushes drop you stationary and already
+more while they are chasing you. Ninety-four billboards are scattered across the
+city to smash and twenty-two speed cameras to be clocked by, and thirty-three
+more cars are parked around it: drive into one and it is yours, no menu and no
+money. Seventeen events run through the city - races through real streets against
+a field of six, or a run scored on the average speed you held over it. Once you have a little Rep, ambushes drop you stationary and already
 surrounded, with one job; the hotter ones wait until a first rival is beaten.
 A race lost can be run again on one press, from wherever you are.
 
-The car takes damage and loses speed and grip with it; six drive-through
+The car takes damage and loses speed and grip with it; fifteen drive-through
 workshops put it right without stopping, and doing that while the police are
 searching for you ends the search. The gates and pallet stacks around the city
 come down on whoever is on your bumper. Each of the ten ladder rivals is two
@@ -220,6 +218,10 @@ tools/               citylap + citydriver, citymap, cityshot, pwacheck, icons
 
 GNU General Public License v3.0 - see [LICENSE](LICENSE).
 
-A non-commercial original work. It is not affiliated with, endorsed by or
+A non-commercial This is an **alpha**: the whole game is there, from a new save to the tenth
+rival and an ending, and rough edges are expected. **Send feedback** on the title
+screen says how to report one.
+
+Original work. It takes its cues It is not affiliated with, endorsed by or
 derived from any commercial racing game, and contains no third-party names,
 places, cars or assets.
