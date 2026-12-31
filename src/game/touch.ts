@@ -1,4 +1,5 @@
 import { WIDTH, HEIGHT } from './constants';
+import { using } from './controls';
 
 export type ControlId =
   | 'left'
@@ -10,7 +11,14 @@ export type ControlId =
   | 'wheel'
   | 'wheel:more'
   | 'map'
-  | 'look';
+  | 'look'
+  // Buttons a keyboard and a gamepad have and the touch layer does not: the
+  // Quick Menu is tapped directly there, and has no tips to skip.
+  | 'quick:in'
+  | 'quick:out'
+  | 'quick:up'
+  | 'quick:down'
+  | 'skip';
 
 export interface TouchButton {
   id: ControlId;
@@ -99,6 +107,7 @@ export class TouchControls {
   private handle = (e: TouchEvent): void => {
     e.preventDefault();
     if (!this.active) this.active = true;
+    using.device = 'touch';
     if (e.type === 'touchstart') this.onGesture();
 
     for (const b of this.buttons) b.down = false;

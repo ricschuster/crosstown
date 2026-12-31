@@ -1,4 +1,4 @@
-import { CONTROLS } from './controls';
+import { controlRows, using } from './controls';
 import { diagnosticText, graphicsName, ISSUES_URL } from './diagnostics';
 import { Menu, type MenuAction, type ScreenId } from './menu';
 import { clearProgress, hasProgress, loadProgress, progressSurvives } from './progress';
@@ -7,6 +7,7 @@ import { getSettings } from './settings';
 import { VERSION } from './version';
 import type { CityView } from './scene/cityview';
 import type { CityWorld } from './cityworld';
+import type { PadReader } from './gamepad';
 
 /**
  * Does this address stop at the title screen?
@@ -18,7 +19,7 @@ export function hasFrontDoor(params: URLSearchParams): boolean {
   return !['renderer', 'view', 'look', 'debug'].some((name) => params.has(name));
 }
 
-/** A key, as one of the six things a menu understands. A gamepad needs its own of these and no more. */
+/** A key, as one of the six things a menu understands. A gamepad says the same six itself (`gamepad.ts`). */
 export function menuAction(key: string, shift = false): MenuAction | null {
   switch (key.toLowerCase()) {
     case 'arrowup':
@@ -73,14 +74,14 @@ function make<K extends keyof HTMLElementTagNameMap>(
  * rather than glanced at: they get a real font, a screen reader and a textarea
  * for nothing. `Menu` holds the state; this draws it, turns keys and clicks
  * into its actions, and tells the view when the world runs.
- *
- * `act` and `pause` are public so a gamepad can be wired to them.
  */
 export class FrontDoor {
   private readonly menu: Menu;
   private readonly panel = make('div', 'menu');
   private phase: 'title' | 'driving' | 'paused' = 'driving';
   private note = '';
+  /** The device the menu was last drawn for. */
+  private drawnFor = '';
   /** Before the title's idling city can write anything to the save. */
   private readonly started = hasProgress(loadProgress());
 
@@ -111,6 +112,7 @@ export class FrontDoor {
     // In the capture phase, ahead of the view's own listener: a key meant for
     // the menu must not also be a key held down in the car.
     addEventListener('keydown', (e) => this.key(e), { capture: true });
+    view.onPad = (pad) => this.pad(pad);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.pause();
@@ -170,6 +172,32 @@ export class FrontDoor {
     location.reload();
   }
 
+  /** A gamepad, once a frame, before the world is stepped. */
+  private pad(pad: PadReader): void {
+    if (pad.lost && using.device === 'pad') {
+      using.device = 'keys';
+      this.note = 'The gamepad was disconnected.';
+      if (this.open) this.draw();
+      else this.pause();
+      return;
+    }
+    const failure = this.stage.querySelector('.failure');
+    if (failure) {
+      if (pad.action === 'select') failure.querySelector('button')?.click();
+      return;
+    }
+    if (!this.open) {
+      if (pad.pause) this.pause();
+      return;
+    }
+    if (pad.pause && (this.phase === 'paused' || this.menu.screen === 'title')) {
+      this.note = '';
+      this.play();
+      this.draw();
+    } else if (pad.action) this.act(pad.action);
+    else if (this.drawnFor !== using.device + using.padId) this.draw();
+  }
+
   private key(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // A failure message is up, with a button of its own to press.
@@ -182,6 +210,7 @@ export class FrontDoor {
       return;
     }
     this.view.wakeAudio();
+    using.device = 'keys';
     // Sound and fullscreen are the page's, and work everywhere.
     if (key === 'm' || key === 'f') return;
     e.stopImmediatePropagation();
@@ -201,6 +230,7 @@ export class FrontDoor {
 
   private draw(): void {
     const screen = this.menu.screen;
+    this.drawnFor = using.device + using.padId;
     this.panel.hidden = screen === null;
     if (!screen) {
       this.panel.replaceChildren();
@@ -289,7 +319,7 @@ export class FrontDoor {
         return [make('p', '', 'Your Rep, cars, parts and rivals beaten will be gone for good. Settings stay.')];
       case 'controls': {
         const list = make('dl', 'keys');
-        for (const [key, what] of CONTROLS) list.append(make('dt', '', key), make('dd', '', what));
+        for (const [key, what] of controlRows()) list.append(make('dt', '', key), make('dd', '', what));
         return [list];
       }
       case 'feedback': {

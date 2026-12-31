@@ -1,3 +1,4 @@
+import { controlName, using } from './controls';
 import {
   LESSON_DRIVE_FRAC,
   LESSON_DRIVE_TIME,
@@ -102,28 +103,26 @@ export class Lessons {
     if (this.shown >= LESSON_PATIENCE) this.finish(next);
   }
 
-  /** The line to show, in keys or for thumbs. */
-  text(touch = false): string | null {
+  /** The line to show, in the words of whatever is being played with. */
+  text(): string | null {
+    const touch = using.device === 'touch';
+    const pad = using.device === 'pad';
     switch (this.current) {
       case 'drive':
+        if (pad) return 'Right trigger to go, left trigger to brake, left stick to steer.';
         return touch
           ? 'Right thumb to go and brake, left thumb to steer.'
           : 'W or UP to go, S or DOWN to brake, A and D or the arrows to steer.';
       case 'nitro':
-        return touch
-          ? 'Hold N2O for nitrous. Near misses, drifts and jumps refill it.'
-          : 'Hold SHIFT for nitrous. Near misses, drifts and jumps refill it.';
+        return `Hold ${controlName('nitro')} for nitrous. Near misses, drifts and jumps refill it.`;
       case 'map':
-        return touch
-          ? 'Hold MAP to see the city: events, repairs and what every mark means.'
-          : 'Hold TAB for the map: events, repairs and what every mark means.';
+        return `Hold ${controlName('map')} for the map: events, repairs and what every mark means.`;
       case 'event':
         if (this.now?.atStart) {
-          return touch
-            ? 'This is a start line. The middle button begins the event, or just drive on.'
-            : 'This is a start line. ENTER begins the event, or just drive on.';
+          return `This is a start line. ${controlName('confirm')} begins the event, or just drive on.`;
         }
         if (this.now?.guided) return 'Follow the line on the road. It ends where the event starts.';
+        if (pad) return 'D-pad right, then RACES: pick an event and a line on the road leads you there.';
         return touch
           ? 'MENU, then RACES: pick an event and a line on the road leads you there.'
           : 'Press L, choose RACES with I and K, then L to pick an event. A line leads you there.';

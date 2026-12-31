@@ -184,8 +184,8 @@ paragraph there and a line here, in the same PR.
 - The maps only show what you have found - `Collectibles.known`,
   `Garage.seen`; the counts stay honest
 - Every map goes through `scene/mapping.ts` (#182) - `toMap`
-- Touch is one reading, not a second control path (#89) - `held`,
-  `TouchControls`
+- Touch and gamepad are one reading, not a second control path (#89) - `held`,
+  `TouchControls`, `gamepad.ts`; help text names controls with `controlName`
 - Post-processing goes through the renderer, not `EffectComposer` (#75) -
   `scene/cityview.ts`
 - The fill light does not reflect in anything (#653) - `scene/lightmodel.ts`

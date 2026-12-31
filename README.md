@@ -16,7 +16,10 @@ WASD or arrows to drive, **shift** for nitrous, **Enter** to start an event you
 are parked on, **B** to glance behind, **Tab** to hold the collection map open,
 **I J K L** for the Quick Menu (**L** opens, goes in and selects, **J** backs
 out and closes, **I**/**K** move),
-**Esc** or **P** to pause, **M** to mute. The title screen and the pause menu hold
+**Esc** or **P** to pause, **M** to mute. A gamepad plays all of it, menus
+included: stick and triggers to drive, **A** nitrous, **X** to start an event,
+**B** to look back, **Y** for the map, the D-pad for the Quick Menu, **Start**
+to pause. The controls page names its buttons once you have touched one. The title screen and the pause menu hold
 the settings (volume, graphics, reset save), the controls and a way to send
 feedback. On a phone, on-screen controls appear as soon as you touch the
 screen: steering, throttle, brake, nitrous, enter, the map, the Quick Menu and
@@ -189,6 +192,7 @@ src/
     lessons.ts       the first minutes, a line at a time
     audio.ts         synthesized engine / siren / squelch (WebAudio)
     touch.ts         on-screen controls for mobile
+    gamepad.ts       a gamepad, under the same names as the keys
     progress.ts      the save format, versioned and validated field by field
     storage.ts       where a save lives: a seam a desktop shell fills in
     constants.ts     tunable world / camera / physics constants

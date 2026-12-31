@@ -2902,3 +2902,17 @@ export const LESSON_DRIVE_TIME = 2.5;
 export const LESSON_NITRO_TIME = 0.6;
 export const LESSON_GAP = 1.5;
 export const LESSON_PATIENCE = 45;
+
+/**
+ * The gamepad (`gamepad.ts`). A worn stick rests anywhere inside the dead zone,
+ * and the curve gives the middle of the travel to small corrections, which is
+ * most of what steering at speed is.
+ */
+export const PAD_DEAD_ZONE = 0.16;
+export const PAD_TRIGGER_DEAD = 0.06;
+export const PAD_STEER_CURVE = 1.5;
+/** Seconds before a held direction repeats in a menu, and between repeats. */
+export const PAD_REPEAT_FIRST = 0.4;
+export const PAD_REPEAT_NEXT = 0.12;
+/** How far over the stick has to be for a tap of the brake to mean a drift. */
+export const DRIFT_STEER_MIN = 0.4;

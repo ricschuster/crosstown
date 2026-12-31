@@ -33,6 +33,7 @@ import {
   NITRO_FROM_SLIPSTREAM,
   DRIFT_ENABLED,
   DRIFT_MIN_SPEED,
+  DRIFT_STEER_MIN,
   DRIFT_YAW,
   DRIFT_CATCH,
   DRIFT_SCRUB,
@@ -187,6 +188,10 @@ import type { City, CityRoad, CityRoute } from './city/types';
  * because the sim is the only thing that has an opinion about what a control
  * means. A key, a thumb on the touch layer and a scripted playtest all arrive
  * here as the same six booleans (#89).
+ *
+ * A gamepad arrives as those six too, with how far added to them. The numbers
+ * only ever refine a boolean that is already set, so leaving them out is a
+ * control pressed all the way, which is what a key is.
  */
 export interface InputState {
   left: boolean;
@@ -197,7 +202,17 @@ export interface InputState {
   confirm: boolean;
   /** Shift: nitrous boost. */
   nitro: boolean;
+  /** -1 hard left to 1 hard right. */
+  steer?: number;
+  /** 0..1, how far down `up` is. */
+  throttle?: number;
+  /** 0..1, how far down `down` is. */
+  brake?: number;
 }
+
+/** How far the wheel is turned, -1 left to 1 right, however it was asked for. */
+export const steerOf = (input: InputState): number =>
+  input.steer ?? (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
 /**
  * A car that has been put out of play, left where it stopped (#94).
@@ -1294,7 +1309,7 @@ export class CityWorld {
       (boosting ? this.accel * (1 + (this.nitroAccel - 1) * (1 - pace * NITRO_TAPER)) : this.accel) *
       reach;
 
-    const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const steer = steerOf(input);
     // Subtracted, not added. Heading rotates the car's forward from +z toward
     // +x, but a driver facing +z has their right hand pointing at -x - the
     // right-handed cross product of forward and up. Adding here steers the car
@@ -1308,7 +1323,7 @@ export class CityWorld {
     const brakeTapped = input.down && !this.prevBrake;
     this.prevBrake = input.down;
     if (this.drift && !this.airborne) {
-      if (!this.drifting && brakeTapped && steer !== 0 && this.speed > this.maxSpeed * DRIFT_MIN_SPEED) {
+      if (!this.drifting && brakeTapped && Math.abs(steer) >= DRIFT_STEER_MIN && this.speed > this.maxSpeed * DRIFT_MIN_SPEED) {
         this.drifting = true;
       }
       if (this.drifting && (this.speed < this.maxSpeed * DRIFT_MIN_SPEED * 0.6 || (steer === 0 && Math.abs(this.slip) < 0.05))) {
@@ -1337,9 +1352,17 @@ export class CityWorld {
       // The wheels spin and the car stays where it is: the brake is holding it.
       this.speed = 0;
     } else if (input.up) {
-      this.speed = accelerate(this.speed, throttle, dt);
+      // A part throttle settles at a part of the top speed rather than getting
+      // to all of it slowly: what is not being asked for is coasting, and more
+      // of it the faster the car goes.
+      const press = input.throttle ?? 1;
+      const coast = Math.max(0, this.speed / this.maxSpeed) * this.decel;
+      this.speed = accelerate(this.speed, throttle * press + coast * (1 - press), dt);
     } else if (input.down) {
-      this.speed = accelerate(this.speed, this.braking, dt);
+      const press = input.brake ?? 1;
+      // Never less than lifting off, or a light brake would be slower to stop.
+      const coast = this.speed > 0 ? this.decel : 0;
+      this.speed = accelerate(this.speed, this.braking * press + coast * (1 - press), dt);
     } else if (this.speed > 0) {
       this.speed = Math.max(0, accelerate(this.speed, this.decel, dt));
     } else if (this.speed < 0) {
