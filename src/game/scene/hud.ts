@@ -48,6 +48,7 @@ const MAP_LEGEND_W = 214;
 const MAP_KEYS_W = 306;
 const MAP_EDGE = 16;
 const MAP_GAP = 14;
+import { drawFinale } from './finalecard';
 import type { QuickWheel } from '../quickwheel';
 import type { TouchControls } from '../touch';
 
@@ -158,6 +159,13 @@ export class Hud {
     if (this.showMap) {
       this.seenMap = true;
       this.map(world);
+      ctx.restore();
+      return;
+    }
+
+    if (world.finale.state === 'up') {
+      drawFinale(ctx, world);
+      this.buttons();
       ctx.restore();
       return;
     }
