@@ -1,5 +1,21 @@
 :root {
   color-scheme: dark;
+  /* The HUD's design values (#586), from `scene/hudstyle.ts`, which is a canvas
+     and cannot read these. `hudstyle.test.ts` keeps the two the same. */
+  --panel: rgba(7, 13, 21, 0.8);
+  --solid: rgba(7, 13, 21, 0.92);
+  --accent: #7fe3ff;
+  --good: #5adc82;
+  --warn: #ffd166;
+  --hot: #ffa23a;
+  --bad: #ff6b57;
+  --text: #ffffff;
+  --soft: rgba(255, 255, 255, 0.76);
+  --track: rgba(255, 255, 255, 0.2);
+  --face: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The one shape: two opposite corners cut. */
+  --cut: 0.9em;
+  --angled: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
 }
 
 * {
@@ -13,7 +29,7 @@ body {
   place-items: center;
   background: radial-gradient(circle at 50% 0%, #1a1420 0%, #08080c 70%);
   color: #e6e6ea;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--face);
 }
 
 main {
@@ -82,14 +98,15 @@ main:fullscreen .stage {
 }
 
 /* The menus, the loading screen and the failure messages. The HUD's language:
-   a dark plate, white text, cyan for where you are, amber for a warning. */
+   an angled dark panel, white text, cyan for where you are, amber for a
+   warning. */
 .menu,
 .failure {
   position: absolute;
   inset: 0;
   z-index: 2;
   margin: 0;
-  font-size: clamp(11px, 1.7cqw, 26px);
+  font-size: clamp(11px, 1.7cqw, 44px);
   color: #ffffff;
 }
 
@@ -107,11 +124,11 @@ main:fullscreen .stage {
 
 /* The title keeps the city in view: dark where the words are, clear beside them. */
 .menu.title {
-  background: linear-gradient(90deg, rgba(8, 12, 18, 0.88) 0%, rgba(8, 12, 18, 0.6) 42%, rgba(8, 12, 18, 0) 75%);
+  background: linear-gradient(90deg, rgba(7, 13, 21, 0.7) 0%, rgba(7, 13, 21, 0.4) 42%, rgba(8, 12, 18, 0) 75%);
 }
 
 .menu.paused {
-  background: rgba(8, 12, 18, 0.66);
+  background: rgba(7, 13, 21, 0.55);
 }
 
 /* Two layers of text over each other read as neither. */
@@ -121,20 +138,20 @@ main:fullscreen .stage {
 
 .card {
   width: 48%;
-  max-height: 92%;
+  max-height: 94%;
   overflow: auto;
+  padding: 1.5em 1.8em;
+  /* The lit edge along the top and its glow, as the HUD's panels have. */
+  background:
+    linear-gradient(var(--accent), var(--accent)) top / 100% 2px no-repeat,
+    linear-gradient(rgba(127, 227, 255, 0.2), rgba(127, 227, 255, 0)) top / 100% 1.6em no-repeat,
+    var(--panel);
+  clip-path: var(--angled);
 }
 
 .card.controls,
 .card.feedback {
   width: 60%;
-}
-
-.menu.title .card.controls,
-.menu.title .card.feedback {
-  background: rgba(8, 12, 18, 0.82);
-  padding: 1em 1.4em;
-  margin-left: -1.4em;
 }
 
 .card h1,
@@ -143,42 +160,44 @@ main:fullscreen .stage {
   font-weight: 800;
   letter-spacing: 0.06em;
   font-size: 2em;
+  text-transform: uppercase;
 }
 
 .card h1 {
-  font-size: 3.6em;
+  font-size: 3.1em;
   line-height: 1;
 }
 
 .card p {
   margin: 0 0 1em;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--soft);
 }
 
 .card .warn {
-  color: #ffd166;
+  color: var(--warn);
 }
 
 .row {
   display: flex;
   align-items: center;
   gap: 0.6em;
-  border-left: 4px solid transparent;
+  --cut: 0.6em;
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
 }
 
 .row.here {
-  border-left-color: #7fe3ff;
-  background: rgba(127, 227, 255, 0.14);
+  /* A lit end as well as a lit row, so the row you are on is not only a colour. */
+  background: linear-gradient(107deg, var(--accent) 0.9em, rgba(127, 227, 255, 0.26) 0.95em);
 }
 
 .menu button {
   font: inherit;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--soft);
   background: none;
   border: 0;
-  padding: 0.5em 0.8em;
+  padding: 0.5em 0.8em 0.5em 1.4em;
   text-align: left;
   cursor: pointer;
 }
@@ -193,7 +212,7 @@ main:fullscreen .stage {
 }
 
 #menu-wipe {
-  color: #ff8a78;
+  color: #ff9a8a;
 }
 
 .menu .step {
@@ -209,13 +228,13 @@ main:fullscreen .stage {
 .bar {
   width: 7em;
   height: 0.5em;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--track);
 }
 
 .fill {
   display: block;
   height: 100%;
-  background: #7fe3ff;
+  background: var(--accent);
 }
 
 /* Until there is a city to show: the title, over nothing. */
@@ -237,7 +256,7 @@ main:fullscreen .stage {
 .card .note {
   min-height: 1.45em;
   margin: 0.6em 0 0;
-  color: #5adc82;
+  color: var(--good);
 }
 
 .keys {
@@ -249,9 +268,8 @@ main:fullscreen .stage {
 }
 
 .keys dt {
-  color: #ffd166;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-weight: 600;
+  color: var(--warn);
+  font-weight: 700;
 }
 
 .keys dd {
@@ -275,7 +293,9 @@ main:fullscreen .stage {
   bottom: 1em;
   margin: 0;
   font-size: 0.75em;
-  color: rgba(255, 255, 255, 0.62);
+  padding: 0.3em 0.9em;
+  color: var(--soft);
+  background: var(--panel);
 }
 
 .pause-button {
@@ -286,14 +306,16 @@ main:fullscreen .stage {
   .pause-button {
     display: block;
     position: absolute;
-    top: 10px;
-    left: 50%;
+    /* Between the middle of the screen and the minimap, which the HUD keeps
+       clear: at the top centre it sat on the lap counter. */
+    top: 1.5%;
+    right: 22.5%;
     z-index: 1;
     width: 44px;
     height: 44px;
     color: #ffffff;
-    background: rgba(8, 12, 18, 0.4);
-    border: 2px solid rgba(255, 255, 255, 0.35);
+    background: rgba(7, 13, 21, 0.55);
+    border: 2px solid rgba(127, 227, 255, 0.55);
     border-radius: 50%;
   }
 }
@@ -321,7 +343,7 @@ main:fullscreen .stage {
 }
 
 .failure code {
-  color: #ffd166;
+  color: var(--warn);
   overflow-wrap: anywhere;
 }
 
@@ -336,11 +358,18 @@ main:fullscreen .stage {
   font-weight: 700;
   padding: 0.5em 1.4em;
   color: #0b1016;
-  background: #7fe3ff;
+  background: var(--accent);
   border: 0;
+  clip-path: polygon(0.6em 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
   cursor: pointer;
 }
 
 .failure a {
-  color: #7fe3ff;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading .fill {
+    transition: none;
+  }
 }
