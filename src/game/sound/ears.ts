@@ -57,6 +57,8 @@ export interface Heard {
   /** Running on rims. */
   shredded: boolean;
   tunnel: boolean;
+  /** Rain on the roof, 0..1. */
+  rain: number;
   sources: Source[];
   shots: Shot[];
   /** What the music makes of it. */
@@ -210,6 +212,7 @@ export class Ears {
       grit: grounded && !tarmac ? clamp01(speed / (REFERENCE_TOP_SPEED * 0.35)) : 0,
       shredded: now.shredded,
       tunnel: underground(world.city, world, world.onRoad),
+      rain: underground(world.city, world, world.onRoad) ? 0 : world.weather.rain,
       sources: driving ? this.around(world, dt) : [],
       shots: driving ? shots : [],
     };

@@ -141,6 +141,7 @@ import {
   TAKEDOWN_MIN_CLOSING,
 } from './constants';
 import { RepLedger, racePurse } from './rep';
+import { Weather } from './weather';
 import { Collectibles } from './collectibles';
 import { Garage } from './garage';
 import { CARS, STARTER_CAR, colourName, type CarProfile } from './cars';
@@ -310,6 +311,8 @@ export interface CityWorldOptions {
   fieldBodies?: boolean;
   /** Drifting (#351), on by default with `DRIFT_ENABLED`. */
   drift?: boolean;
+  /** Showers (#585), off by default so a playtest's road is always dry. */
+  weather?: boolean;
 }
 
 /**
@@ -401,6 +404,8 @@ export class CityWorld {
    * is the only way those two can agree.
    */
   hour = DAY_START;
+  /** Rain and wet roads (#585); the tyres and the renderer both read it. */
+  readonly weather: Weather;
 
   /**
    * How long the car has been trying to move and getting nowhere (#179).
@@ -623,6 +628,7 @@ export class CityWorld {
     this.police.course = (minLead, maxLead, lead, beforeGate) =>
       this.chasedRace ? this.race.roadAhead(minLead, maxLead, lead, beforeGate) : null;
     this.withTraffic = options.traffic ?? true;
+    this.weather = new Weather(options.weather ?? false);
     // The trucks are traffic, so an empty city has none. They only move with
     // traffic on, and left in a city without it they were four parked walls:
     // the empty lap of the Halloway Rim ran into one on the rim road and
@@ -1105,6 +1111,7 @@ export class CityWorld {
     // The clock, which runs whatever else is happening - including while the
     // world is frozen on a bust, because a bust is three seconds of a day.
     this.hour = (this.hour + (dt / 60 / DAY_MINUTES) * 24) % 24;
+    this.weather.step(dt);
     this.rep.step(dt);
     // The pursuit's banners (#356), watched the same way the radio is and
     // before the same early return, so a bust is one of the things they see.
@@ -1287,6 +1294,7 @@ export class CityWorld {
     const surface = this.onRoad?.surface === 'rail' ? 'gravel' : this.onRoad?.surface;
     const loose = this.offRoadTyres ? null : surface;
     const gripFrac = loose === 'dirt' ? DIRT_GRIP_FRAC : loose === 'gravel' ? GRAVEL_GRIP_FRAC : 1;
+    const wetFrac = this.weather.wet > 0 ? this.weather.grip(underground(this.city, this, this.onRoad)) : 1;
     const speedFrac = loose === 'dirt' ? DIRT_SPEED_FRAC : loose === 'gravel' ? GRAVEL_SPEED_FRAC : 1;
 
     // Yaw is limited by grip rather than by the wheel: turning at rate w while
@@ -1295,7 +1303,7 @@ export class CityWorld {
     const authority =
       Math.min(
         TURN_RATE,
-        (this.grip * (1 - this.hurt * DAMAGE_GRIP_LOSS) * gripFrac) /
+        (this.grip * (1 - this.hurt * DAMAGE_GRIP_LOSS) * gripFrac * wetFrac) /
           Math.max(this.maxSpeed * 0.05, Math.abs(this.speed)),
       ) *
       (this.shredded > 0 ? SHRED_GRIP : 1) *

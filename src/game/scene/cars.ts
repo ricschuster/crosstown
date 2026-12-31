@@ -355,6 +355,10 @@ export class CarPool {
         // strength as well: a beam brighter than the street lighting reads as a
         // spotlight sheet laid on the tarmac rather than as headlights.
         material.opacity = lit * 0.30;
+        // Dipped, unlike the player's: at full length an oncoming car lit the
+        // road behind you from forty metres in front.
+        beam.position.z = BODY_L * 2.1;
+        beam.scale.set(BODY_W * 2.8, 1, BODY_L * 3.5);
         beam.visible = lit > 0.02;
       }
       const wash = car.getObjectByName('siren-wash') as THREE.Mesh | undefined;
