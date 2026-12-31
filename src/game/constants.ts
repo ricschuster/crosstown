@@ -2655,6 +2655,15 @@ export const AMBUSH_SPACING = m(1200);
 export const AMBUSH_RANGE = m(28);
 /** The heat the first one starts at, and what each one after adds. */
 export const AMBUSH_FIRST_LEVEL = 2;
+/**
+ * Rep before any of them is offered: about one race won.
+ *
+ * The hottest one sits beside the first event a new save drives to, and a
+ * newcomer pressing ENTER to start a race was stopped, surrounded and at heat
+ * five instead. Until then they are on no map and no list either, because a
+ * marker that does nothing when you reach it is worse than none.
+ */
+export const AMBUSH_REP = 900;
 /** How close the cars are when the trap springs, and how many there are. */
 export const AMBUSH_RING = m(55);
 export const AMBUSH_CARS = 4;

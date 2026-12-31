@@ -58,6 +58,7 @@ import {
   PATROL_RADIUS,
   BUST_TIME,
   AMBUSH_RANGE,
+  AMBUSH_REP,
   AMBUSH_RING,
   DAMAGE_FREE,
   DAMAGE_SPEED_LOSS,
@@ -2407,6 +2408,7 @@ describe('starting an event with a burnout (#360)', () => {
   it('springs the ambush you are spinning your wheels on', () => {
     const world = new CityWorld(undefined, { traffic: false });
     const spot = world.city.ambushes[2];
+    world.rep.total = AMBUSH_REP;
     world.x = spot.at.x;
     world.z = spot.at.z;
     world.speed = 0;
@@ -2606,6 +2608,7 @@ describe.skipIf(!HAS_ROUTES)('circuits', () => {
 describe('ambushes', () => {
   function atATrap(world: CityWorld) {
     const spot = world.city.ambushes[2];
+    world.rep.total = AMBUSH_REP;
     world.x = spot.at.x;
     world.z = spot.at.z;
     world.y = 0;
@@ -2637,14 +2640,31 @@ describe('ambushes', () => {
     }
   });
 
-  // It asks nothing of the ladder. The pursuit is available to anyone who can
-  // drive, which is the point of having an event made of nothing else.
+  // The hottest one sits beside the first event of a new save, and a newcomer
+  // pressing ENTER there meant the race.
+  it('is not offered, listed or sprung before a first bit of Rep', () => {
+    const world = new CityWorld(undefined, { traffic: false });
+    const spot = atATrap(world);
+    world.rep.total = AMBUSH_REP - 1;
+    expect(world.atAmbush).toBeNull();
+    expect(world.openAmbushes).toHaveLength(0);
+    world.step(STEP, press({ confirm: true }));
+    drive(world, BURNOUT_TIME * 1.2, press({ up: true, down: true }));
+    expect(world.ambush.state).toBe('idle');
+    expect(world.police.level).toBeLessThan(spot.level);
+
+    world.rep.total = AMBUSH_REP;
+    expect(world.openAmbushes).toHaveLength(world.city.ambushes.length);
+    expect(world.atAmbush).toBe(spot);
+  });
+
+  // It asks nothing of the ladder. The pursuit is available to anyone with a
+  // first bit of Rep, which is the point of an event made of nothing else.
   it('asks nothing of the ladder', () => {
     const world = new CityWorld(undefined, { traffic: false });
     world.beaten = 3;
-    world.rep.total = 0;
-    expect(world.challengeReady).toBe(false);
     atATrap(world);
+    expect(world.challengeReady).toBe(false);
     world.step(STEP, press({ confirm: true }));
     expect(world.ambush.state).toBe('running');
   });
@@ -2690,6 +2710,7 @@ describe('ambushes', () => {
     const escape = (which: number) => {
       const world = new CityWorld(undefined, { traffic: false });
       const spot = world.city.ambushes[which];
+      world.rep.total = AMBUSH_REP;
       world.x = spot.at.x;
       world.z = spot.at.z;
       world.y = 0;

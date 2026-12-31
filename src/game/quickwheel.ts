@@ -403,7 +403,7 @@ export class QuickWheel {
           ].join('  ·  '),
         };
       }),
-      ...world.city.ambushes.map((spot) => ({
+      ...world.openAmbushes.map((spot) => ({
         place: { x: spot.at.x, z: spot.at.z, label: `Ambush, heat ${spot.level}` },
         detail: '',
       })),

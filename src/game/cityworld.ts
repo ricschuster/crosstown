@@ -94,6 +94,7 @@ import {
   RIVAL_CIRCUITS,
   REP_RACE_WIN,
   AMBUSH_RANGE,
+  AMBUSH_REP,
   AMBUSH_CARS,
   AMBUSH_RING,
   BURNOUT_TIME,
@@ -178,7 +179,7 @@ import type { DistrictKind, RouteKind, StreetFind } from './city/types';
 import { impactDamage, touching, WRECKED } from './impact';
 import type { Roadblock, SpikeStrip } from './citypolice';
 import type { GraphCar } from './graphcar';
-import type { City, CityRoad, CityRoute } from './city/types';
+import type { AmbushSpot, City, CityRoad, CityRoute } from './city/types';
 
 /**
  * A snapshot of which controls are held this step.
@@ -974,9 +975,14 @@ export class CityWorld {
     return rival ? Math.max(0, rival.rep - this.rep.total) : 0;
   }
 
+  /** The ambushes on offer: none until a first bit of Rep, then all of them. */
+  get openAmbushes(): readonly AmbushSpot[] {
+    return this.rep.total >= AMBUSH_REP ? this.city.ambushes : [];
+  }
+
   /** The ambush the car is parked on, if any (#92). */
-  get atAmbush() {
-    for (const spot of this.city.ambushes) {
+  get atAmbush(): AmbushSpot | null {
+    for (const spot of this.openAmbushes) {
       if (Math.hypot(spot.at.x - this.x, spot.at.z - this.z) < AMBUSH_RANGE) return spot;
     }
     return null;
@@ -1196,7 +1202,7 @@ export class CityWorld {
         this.startRace(route, ordinaryPace(event.difficulty), false);
       }
       // An ambush asks nothing of the ladder. It is the pursuit, and the
-      // pursuit is available to anyone who can drive.
+      // pursuit is available to anyone who has earned a first bit of Rep.
       else if (spot) this.startAmbush(spot.level);
     }
 
