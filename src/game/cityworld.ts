@@ -98,7 +98,6 @@ import {
   AMBUSH_RANGE,
   AMBUSH_REP,
   AMBUSH_CARS,
-  CAR_EVENTS_MAX,
   AMBUSH_RING,
   BURNOUT_TIME,
   BURNOUT_SPEED_FRAC,
@@ -1697,11 +1696,23 @@ export class CityWorld {
       cars: [this.finds.owned.size, CARS.length],
       boards: [smashed.size, billboards.length],
       cameras: [clockedCount, cameras.length],
-      events: [
-        [...this.results.values()].filter((place) => place === 1).length,
-        CARS.length * Math.min(CAR_EVENTS_MAX, this.city.routes.length),
-      ],
+      routes: [this.routesWon(), this.city.routes.length],
     };
+  }
+
+  /**
+   * Routes won in any car. Every car has its own event on every route, and
+   * the whole of that is hundreds: true, and no way to tell somebody who has just
+   * finished what is left.
+   */
+  private routesWon(): number {
+    const won = new Set<CityRoute>();
+    for (const car of CARS) {
+      for (const event of eventsFor(car, this.city.routes)) {
+        if (this.results.get(event.id) === 1) won.add(event.route);
+      }
+    }
+    return won.size;
   }
 
   /**

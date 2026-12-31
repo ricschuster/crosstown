@@ -50,8 +50,8 @@ export interface FinaleTotals {
   cars: [number, number];
   boards: [number, number];
   cameras: [number, number];
-  /** Car events won: the player's best place in each, against how many there are. */
-  events: [number, number];
+  /** Routes won in any car, against how many there are. */
+  routes: [number, number];
 }
 
 /** What is left to do, in words, or that there is nothing. */
@@ -62,7 +62,7 @@ export function leftToDo(totals: FinaleTotals): string {
     left(totals.cars, 'car to find', 'cars to find'),
     left(totals.boards, 'board to smash', 'boards to smash'),
     left(totals.cameras, 'speed camera to set off', 'speed cameras to set off'),
-    left(totals.events, 'event to win', 'events to win'),
+    left(totals.routes, 'race to win', 'races to win'),
   ].filter((part): part is string => part !== null);
   if (parts.length === 0) return 'There is nothing left to find or win. Drive it anyway.';
   const last = parts.pop()!;

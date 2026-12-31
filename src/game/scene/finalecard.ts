@@ -35,7 +35,7 @@ export function drawFinale(ctx: CanvasRenderingContext2D, world: CityWorld): voi
     ['CARS', of(totals.cars)],
     ['BOARDS', of(totals.boards)],
     ['CAMERAS', of(totals.cameras)],
-    ['EVENTS WON', of(totals.events)],
+    ['RACES WON', of(totals.routes)],
   ];
   const cell = (W - PAD * 2) / cells.length;
   cells.forEach(([label, value], i) => {
