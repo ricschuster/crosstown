@@ -1,3 +1,5 @@
+import type { Quality } from '../settings';
+
 /**
  * Quality levels (alpha, E).
  *
@@ -5,8 +7,7 @@
  * decide what the lower levels can afford. The numbers behind the choices, and
  * how to measure them again, are in docs/research/quality-levels.md.
  */
-export type QualityLevel = 'low' | 'medium' | 'high';
-export type Quality = 'auto' | QualityLevel;
+export type QualityLevel = Exclude<Quality, 'auto'>;
 
 export interface QualitySpec {
   /** The most device pixels per CSS pixel, whatever the screen offers. */
