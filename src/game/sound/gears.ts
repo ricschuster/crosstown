@@ -25,8 +25,8 @@ const EXOTIC: EngineVoice = { cylinders: 10, idle: 1000, redline: 8600, bright: 
 const BY_BODY: Partial<Record<CarBody, EngineVoice>> = {
   muscle: V8,
   pony: V8,
-  cobra: { ...V8, bright: 0.75 },
-  viper: { ...V8, idle: 700, bright: 0.7 },
+  speedster: { ...V8, bright: 0.75 },
+  longnose: { ...V8, idle: 700, bright: 0.7 },
   brute: { ...V8, redline: 7200, bright: 0.7 },
   pickup: { ...V8, redline: 5600, bright: 0.3 },
   suv: { ...SIX, redline: 6000, bright: 0.3 },

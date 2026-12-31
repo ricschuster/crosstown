@@ -404,3 +404,31 @@ export function shot(rate: number, name: ShotName): Samples {
   for (let i = 0; i < out.length; i++) out[i] *= gain;
   return out;
 }
+
+/** Everything that plays round and round, and the two ears of the tunnel. */
+const LOOPS: Record<string, (rate: number) => Samples> = {
+  tunnel0: (rate) => tunnelTail(rate, 0),
+  tunnel1: (rate) => tunnelTail(rate, 1),
+  noise: (rate) => noiseLoop(rate),
+  grit: gritLoop,
+  squeal: squealLoop,
+  wail: (rate) => sirenLoop(rate, false),
+  yelp: (rate) => sirenLoop(rate, true),
+  whine: whineLoop,
+  // Under load and off it, for every engine there is a car with.
+  ...Object.fromEntries(
+    [4, 6, 8, 10, 12].flatMap((n) => [
+      [`engine${n}+`, (rate: number) => engineLoop(rate, n, true)],
+      [`engine${n}`, (rate: number) => engineLoop(rate, n, false)],
+    ]),
+  ),
+};
+export const LOOP_NAMES = Object.keys(LOOPS);
+
+/** Every sound by the one name the page and the worker both know it by. */
+export const EVERY_SOUND = [...LOOP_NAMES, ...SHOT_NAMES.map((name) => `shot:${name}`)];
+
+export function soundNamed(rate: number, name: string): Samples {
+  const loop = LOOPS[name];
+  return loop ? loop(rate) : shot(rate, name.slice('shot:'.length) as ShotName);
+}
