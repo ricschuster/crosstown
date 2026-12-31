@@ -132,6 +132,8 @@ function addLampHalos(car: THREE.Group): void {
   }
 }
 
+const TO_EYE = new THREE.Vector3();
+const LAMP = new THREE.Vector3();
 function addHalo(car: THREE.Group, head: boolean, at: THREE.Vector3, size: number): void {
   const halo = new THREE.Sprite(
     new THREE.SpriteMaterial({
@@ -150,6 +152,16 @@ function addHalo(car: THREE.Group, head: boolean, at: THREE.Vector3, size: numbe
   halo.position.copy(at);
   halo.scale.set(size, size * 0.7, 1);
   halo.visible = false;
+  // A lamp glows at whoever it points at. A sprite faces the camera from
+  // anywhere, so without this it stood out past the corner of the car seen
+  // from the side or the far end: the red haze beside the tail in #620.
+  const full = halo.material.color.clone();
+  halo.onBeforeRender = (_renderer, _scene, camera) => {
+    const e = car.matrixWorld.elements;
+    TO_EYE.setFromMatrixPosition(camera.matrixWorld).sub(LAMP.setFromMatrixPosition(halo.matrixWorld)).normalize();
+    const along = (TO_EYE.x * e[8] + TO_EYE.y * e[9] + TO_EYE.z * e[10]) / Math.hypot(e[8], e[9], e[10]);
+    halo.material.color.copy(full).multiplyScalar(THREE.MathUtils.smoothstep(head ? along : -along, 0.1, 0.6));
+  };
   car.add(halo);
 }
 

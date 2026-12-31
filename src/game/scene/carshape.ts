@@ -205,7 +205,6 @@ function cut(b: BodySpec, scale: number, cop: boolean): Shapes {
         paint.quad(p, q, r, t, [s * ey, -ex, 0.0001], dark);
       }
     }
-    // The walls where a wheel well or a bed begins, which join two sections at one place.
   }
   // The end panels, as rows of the last section with the bow run across them.
   const facePoint = (e: typeof ends.front, x: number, y: number, proud = 0): P3 => {
@@ -486,7 +485,7 @@ function cut(b: BodySpec, scale: number, cop: boolean): Shapes {
     const floor = b.well![2];
     const hide: Shade = [0.16, 0.09, 0.055];
     const seatZ = b.well![0] * L + 0.32;
-    for (const s of arched ? [-1, 1] : [-1, 1]) {
+    for (const s of [-1, 1]) {
       const x = s * b.cabin.base * 0.47;
       const broad = b.cabin.base * 0.66;
       fit.box([x, floor + 0.1, seatZ + 0.2], [broad, 0.18, 0.44], hide);

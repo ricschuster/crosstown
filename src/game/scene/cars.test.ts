@@ -21,11 +21,34 @@ const lit = (car: THREE.Object3D) =>
 describe('a car', () => {
   it('has a light at each corner of the front', () => {
     const car = makeCar('#ff0000');
-    expect(lit(car)).toHaveLength(2);
-    // One either side of the centreline, both at the front.
-    const xs = lit(car).map((l) => l.position.x);
-    expect(Math.sign(xs[0])).toBe(-Math.sign(xs[1]));
-    for (const lamp of lit(car)) expect(lamp.position.z).toBeGreaterThan(0);
+    // One mesh for the pair: it reaches both sides of the centreline and is at
+    // the front.
+    expect(lit(car)).toHaveLength(1);
+    const box = new THREE.Box3().setFromObject(lit(car)[0]);
+    expect(box.min.x).toBeLessThan(-100);
+    expect(box.max.x).toBeGreaterThan(100);
+    expect(box.min.z).toBeGreaterThan(0);
+  });
+
+  it('brakes on any body: the lenses brighten and the tail glows', () => {
+    const car = makeCar('#ff0000', false, 'hatch');
+    const tail = car.getObjectByName('tail_bar') as THREE.Mesh;
+    const red = () => (tail.material as THREE.MeshBasicMaterial).color.g;
+    const before = red();
+    setBrakeLights(car, true);
+    setHalos(car, 0);
+    expect(red()).toBeGreaterThan(before);
+    const glowing = car.children.filter((c) => c.name === 'halo' && c.visible);
+    expect(glowing).toHaveLength(2);
+    for (const halo of glowing) expect(halo.position.z).toBeLessThan(0);
+  });
+
+  it('is few draws, because a street holds dozens of them', () => {
+    for (const cop of [false, true]) {
+      let draws = 0;
+      makeCar('#ff0000', cop, 'muscle').traverse((o) => { if (o.visible && (o as THREE.Mesh).isMesh) draws++; });
+      expect(draws).toBeLessThanOrEqual(12);
+    }
   });
 
   it('throws a beam that starts out', () => {
@@ -42,7 +65,7 @@ describe('a car', () => {
   it('is a police car with lights of its own, and still has headlights', () => {
     const cop = makeCar('#101010', true);
     expect(cop.getObjectByName('lightbar')).toBeDefined();
-    expect(lit(cop)).toHaveLength(2);
+    expect(lit(cop)).toHaveLength(1);
   });
 });
 

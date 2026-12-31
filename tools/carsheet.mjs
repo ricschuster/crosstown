@@ -2,6 +2,8 @@
 // shape is stood on a slab high over downtown, under the game's own sun, sky
 // and grade, and photographed from the front three-quarter and from behind.
 //
+// It also prints what each body costs in draw calls and triangles.
+//
 // Usage:
 //   node tools/carsheet.mjs OUT.png                      # all bodies, both sides, day
 //   HOUR=21 node tools/carsheet.mjs OUT.png              # at night

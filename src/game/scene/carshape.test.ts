@@ -11,6 +11,8 @@ function boxOf(mesh: THREE.Mesh): THREE.Box3 {
   return new THREE.Box3().setFromObject(mesh);
 }
 
+const ALL = ['coupe', 'hatch', 'saloon', 'roadster', 'frame', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const;
+
 describe('the shape of a car', () => {
   it('stands on its wheels', () => {
     const { body, wheels } = carParts(WIDTH);
@@ -62,20 +64,29 @@ describe('the shape of a car', () => {
   });
 
   it('is solid: every shape has faces pointing out of it', () => {
-    for (const style of ['coupe', 'hatch', 'saloon', 'roadster', 'frame', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const) {
-      const { body, glass } = carParts(WIDTH, style);
-      for (const mesh of [body, glass]) {
-        const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
-        const nor = mesh.geometry.attributes.normal as THREE.BufferAttribute;
-        const box = boxOf(mesh);
-        const centre = box.getCenter(new THREE.Vector3());
-        // The topmost vertex's normal must not point into the car.
-        let top = 0;
-        for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(top)) top = i;
-        expect(nor.getY(top), style).toBeGreaterThan(0);
-        expect(Number.isFinite(centre.x + centre.y + centre.z)).toBe(true);
-      }
+    for (const style of ALL) {
+      // A ray only stops at a face turned towards it, so each of these lands on
+      // the near side of the car or the shell is inside out (or has a hole).
+      const { body, length, width, height, floor } = carParts(WIDTH, style);
+      const far = length * 2;
+      const y = floor + height * 0.5;
+      const hit = (from: [number, number, number], along: [number, number, number]) =>
+        new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...along)).intersectObject(body)[0];
+      expect(hit([5, y, far], [0, 0, -1])?.point.z, `${style} front`).toBeGreaterThan(length * 0.3);
+      expect(hit([5, y, -far], [0, 0, 1])?.point.z, `${style} rear`).toBeLessThan(-length * 0.3);
+      expect(hit([far, y, 0], [-1, 0, 0])?.point.x, `${style} right`).toBeGreaterThan(width * 0.15);
+      expect(hit([-far, y, 0], [1, 0, 0])?.point.x, `${style} left`).toBeLessThan(-width * 0.15);
+      expect(hit([5, far, length * 0.38], [0, -1, 0])?.point.y, `${style} bonnet`).toBeGreaterThan(floor);
     }
+  });
+
+  it('cuts no two bodies the same', () => {
+    const sizes = new Set<string>();
+    for (const style of ALL) {
+      const box = boxOf(carParts(WIDTH, style).body);
+      sizes.add([box.max.x, box.max.y, box.max.z].map((v) => v.toFixed(1)).join());
+    }
+    expect(sizes.size).toBe(ALL.length);
   });
 
   it('keeps every tyre under its own bodywork', () => {
