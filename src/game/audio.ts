@@ -1,6 +1,7 @@
 import type { Heard, Source } from './sound/ears';
 import { EARSHOT, SIREN_REACH, falloff } from './sound/ears';
 import { Gearbox, rpmOf, voiceOf, type EngineVoice } from './sound/gears';
+import { Jukebox } from './sound/jukebox';
 import {
   LOOP_RPM,
   SHOT_NAMES,
@@ -76,7 +77,7 @@ export class GameAudio {
   private music: GainNode | null = null;
   private menus: GainNode | null = null;
   private echo: GainNode | null = null;
-  private padGain: GainNode | null = null;
+  private jukebox: Jukebox | null = null;
 
   private readonly box = new Gearbox();
   private voice: EngineVoice | null = null;
@@ -95,7 +96,10 @@ export class GameAudio {
   private readonly buffers = new Map<string, AudioBuffer>();
   private playing = 0;
 
-  constructor(private readonly open: () => BaseAudioContext | null = deviceContext) {}
+  constructor(
+    private readonly open: () => BaseAudioContext | null = deviceContext,
+    private readonly records = (ctx: BaseAudioContext, to: AudioNode) => new Jukebox(ctx, to),
+  ) {}
 
   start(): void {
     try {
@@ -123,7 +127,7 @@ export class GameAudio {
     if (!ctx || !this.master) return;
     const t = ctx.currentTime;
     this.mix();
-    this.padGain?.gain.setTargetAtTime(heard.driving ? 0 : 0.03, t, 0.4);
+    this.jukebox?.update(heard.track, heard.muffled, !heard.driving, dt);
 
     const on = heard.driving ? 1 : 0;
     this.engine(heard, dt, t, on);
@@ -252,15 +256,7 @@ export class GameAudio {
       this.others.push({ voice: this.loop(four, 'lowpass', 1200, 0.7, 1, i * 0.2), key: null });
     }
 
-    // Title pad: two quiet detuned sines for menu mood.
-    this.padGain = gain(0, this.music);
-    for (const freq of [110, 164.8]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      osc.connect(this.padGain);
-      osc.start();
-    }
+    this.jukebox = this.records(ctx, this.music);
   }
 
   private sound(name: ShotName): AudioBuffer {

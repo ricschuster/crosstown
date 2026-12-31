@@ -3,6 +3,7 @@ import { LATERAL_GRIP, REFERENCE_TOP_SPEED, STEP, UNITS_PER_METRE } from '../con
 import type { CityWorld, InputState } from '../cityworld';
 import type { BreakableKind } from '../city/types';
 import type { CarProfile } from '../cars';
+import { Score, type Track } from './score';
 import type { ShotName } from './synth';
 
 /**
@@ -58,6 +59,9 @@ export interface Heard {
   tunnel: boolean;
   sources: Source[];
   shots: Shot[];
+  /** What the music makes of it. */
+  track: Track;
+  muffled: boolean;
 }
 
 /** As far as anything but a siren carries, in metres. */
@@ -120,6 +124,7 @@ export class Ears {
   /** 0..1, how close to its grip the car is cornering, over the last while. */
   private lean = 0;
   private scrub = 0;
+  private readonly score = new Score();
   private sinceHit = 1;
   private lastHit = 0;
   private readonly pacers = new WeakMap<object, { dist: number; speed: number }>();
@@ -184,8 +189,17 @@ export class Ears {
           )
         : 0;
 
+    this.score.step(dt, {
+      driving,
+      racing: world.race.state === 'countdown' || world.race.state === 'racing',
+      hunting: world.claim.state === 'running' || world.ambush.state === 'running',
+      police: world.police.state,
+    });
+
     return {
       driving,
+      track: this.score.track,
+      muffled: this.score.muffled,
       car: world.car,
       pace: speed / world.maxSpeed,
       speed: clamp01(speed / REFERENCE_TOP_SPEED),

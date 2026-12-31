@@ -113,4 +113,14 @@ describe('what the driver hears', () => {
     cop.heading = Math.PI;
     expect(ears.read(w, STILL, DT, true).sources[0].doppler).toBeLessThan(0.95);
   });
+
+  it('hears the race and the chase, for the music', () => {
+    const w = world();
+    const ears = new Ears();
+    expect(ears.read(w, STILL, DT, true).track).toBe('cruise');
+    w.police.state = 'cooldown';
+    expect(ears.read(w, STILL, DT, true)).toMatchObject({ track: 'pursuit', muffled: true });
+    w.race.state = 'countdown';
+    expect(ears.read(w, STILL, DT, true)).toMatchObject({ track: 'race', muffled: false });
+  });
 });
