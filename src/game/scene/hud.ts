@@ -1762,7 +1762,7 @@ export class Hud {
     // dot (#181): red already means the Enforcer, and a place you can choose
     // to drive to is not a car coming the other way. No two things on either
     // map now share a colour *and* a shape.
-    for (const spot of world.city.ambushes) {
+    for (const spot of world.openAmbushes) {
       ctx.strokeStyle = '#ff5a45';
       ctx.lineWidth = 2;
       ctx.beginPath();
