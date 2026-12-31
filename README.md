@@ -50,6 +50,9 @@ Finishing first or second in a car earns it a part - engine, tyres, gearing,
 aero, each one a trade - and the Quick Menu changes car, fits parts and sets a
 destination without ever stopping the world.
 
+A new game asks how hard: Relaxed, Normal or Hard. It is in the settings too and
+can be changed at any time, from the next event on, at no cost to the save.
+
 The camera opens on a pass around the car, chases it with a field of view that
 widens with speed, and cuts away when you hit something. Ram a cop hard enough
 and squarely enough and you wreck it: time slows and the camera swings round
@@ -180,6 +183,7 @@ src/
     cityclaim.ts     run a beaten rival down and take the car
     rep.ts           the award table: what everything you do is worth
     rivals.ts        the ladder of ten, as a price rather than a queue
+    difficulty.ts    Relaxed, Normal, Hard: what each scales, and the safety net
     cars.ts          the roster, as handling profiles against a reference car
     garage.ts        what the player owns: cars, parts earned, parts fitted
     mods.ts          the parts catalogue, as trades rather than upgrades

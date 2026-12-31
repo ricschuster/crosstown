@@ -276,6 +276,17 @@ main:fullscreen .stage {
   margin: 0;
 }
 
+/* What the row you are on means, in the plain text colour: it is not news. */
+.card .note.about {
+  color: var(--soft);
+}
+
+/* Held open at its tallest, or the rows move under the mouse as the words change. */
+.card.settings .note,
+.card.newgame .note {
+  min-height: 4.4em;
+}
+
 .menu textarea {
   width: 100%;
   margin-bottom: 0.6em;
