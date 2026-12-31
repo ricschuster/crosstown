@@ -105,6 +105,18 @@ get this wrong: spreading cars over the whole map instead of keeping them
 around the player, and comparing distance along a road instead of in world
 space.
 
+**The weather is the sim's, and off unless asked for** (issue #585).
+`weather.ts` runs long dry spells and short showers off a seed of its own, and
+hands out three amounts: cloud comes first, then rain, and `wet` outlasts both
+by minutes. The tyres lose a tenth of their grip on a soaked road (none in a
+tunnel) and the renderer reads the same number, so the road looks as wet as it
+drives. `CityWorldOptions.weather` is false by default, which keeps every
+playtest and `citylap` dry; `world.weather.force(n)` holds it for a tool. On
+the drawing side `scene/wetroad.ts` patches the road materials and changes
+nothing at zero, `scene/wetlights.ts` lays each lamp's reflection on the road
+as one quad, `scene/rain.ts` is drops and spray, and `overcast` in
+`daylight.ts` is the sky.
+
 **The city keeps a clock, and the traffic reads it** (issue #180).
 `CityWorld.hour` drives `TRAFFIC_BY_HOUR`, and the renderer reads the exact
 same number - `scene/daylight.ts` is a pure function of the hour returning a
@@ -273,6 +285,11 @@ rule and no field: one lap, won on the average speed held over it, measured on
 would be to drive in a straight line away from the route. Routes come out of
 `city/routes.ts`: four corner junctions joined by Dijkstra over the surface
 graph, so every metre of a lap is a road that exists.
+The field leaves the line from rest, pulling as hard as the cars it is in. In a
+ladder race the police hold the level the rival calls and sit behind a car at
+race pace (`RACE_CHASE_PACE`), and you start with no more than cosmetic damage,
+so a race lost does not make the next one harder. `npm run racebench` measures
+it: change any of these and run it.
 
 **An ambush is a scoreboard over the pursuit** (issue #92). `CityAmbush` knows
 nothing about how an escape works: it is told whether the pursuit is clear and

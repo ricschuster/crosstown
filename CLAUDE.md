@@ -125,6 +125,8 @@ paragraph there and a line here, in the same PR.
 - Traffic lives on the graph, around the player (#87) - `citytraffic.ts`
 - The city keeps a clock and the traffic and sky read it (#180) -
   `CityWorld.hour`, `scene/daylight.ts`
+- The weather is sim state and off unless asked for (#585) - `weather.ts`,
+  `scene/wetroad.ts`; the tyres and the picture read the same `wet`
 - Traffic depends on where you are (#180) - `TRAFFIC_DENSITY`,
   `TRAFFIC_LANE_BIAS`
 

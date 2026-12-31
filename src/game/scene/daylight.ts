@@ -214,6 +214,29 @@ export function daylightAt(hour: number): Daylight {
   };
 }
 
+/**
+ * The same hour under cloud (#585): the sun soft, the sky one grey, and the
+ * lamps half on by day because that is when a street turns them on. The fill
+ * makes up some of what the sun lost, as an overcast sky does; the night is
+ * left mostly alone, being near enough to it already.
+ */
+export function overcast(light: Daylight, cloud: number): Daylight {
+  if (cloud <= 0) return light;
+  const day = 1 - light.lamps;
+  const grey = mix('#1c2230', '#a3adb6', day);
+  const top = mix('#0d131f', '#7d8993', day);
+  return {
+    ...light,
+    sun: mix(light.sun, '#dfe5ea', 0.7 * day * cloud),
+    sunStrength: light.sunStrength * (1 - (0.35 + 0.4 * day) * cloud),
+    fill: mix(light.fill, mix('#4d5a70', '#d3dbe2', day), 0.7 * cloud),
+    fillStrength: light.fillStrength * (1 + 0.15 * day * cloud),
+    skyTop: mix(light.skyTop, top, 0.9 * cloud),
+    haze: mix(light.haze, grey, 0.8 * cloud),
+    lamps: Math.max(light.lamps, 0.4 * cloud),
+  };
+}
+
 /** `14.5` as `14:30`, for anything that shows the player the time. */
 export function clockFace(hour: number): string {
   const at = ((hour % 24) + 24) % 24;

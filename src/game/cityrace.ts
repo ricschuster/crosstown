@@ -1,4 +1,5 @@
 import {
+  ACCEL_TIME,
   CHECKPOINT_RANGE,
   CITY_COUNTDOWN,
   CITY_RESULT_HOLD,
@@ -83,6 +84,8 @@ export interface RaceRival {
   out: boolean;
   /** Seconds of lost pace left from being hit. */
   shaken: number;
+  /** How hard it pulls, from the car it is in: a grid of supercars leaves like one. */
+  accel: number;
 }
 
 /**
@@ -310,6 +313,7 @@ export class CityRace {
         damage: 0,
         out: false,
         shaken: 0,
+        accel: CARS.find((car) => car.id === grid[i].carId)?.accel ?? 1,
       });
     }
   }
@@ -451,9 +455,15 @@ export class CityRace {
       hill *
       (1 + FIELD_WOBBLE * Math.sin(this.elapsed * car.rate + car.phase)) *
       (car.shaken > 0 ? FIELD_SHAKEN_PACE : 1);
-    car.speed = pace;
+    // Up to that pace the way a car gets there, and not from the first step.
+    // They used to leave the line already at full speed while you left it from
+    // rest, which was 220 m gone before you had caught their pace: more than
+    // the whole difference between one rank and the next.
+    const top = Math.min(maxSpeed, REFERENCE_TOP_SPEED);
+    const pull = car.accel * (REFERENCE_TOP_SPEED / ACCEL_TIME) * Math.max(0, 1 - (car.speed / top) ** 2);
+    car.speed = Math.min(pace, car.speed + pull * dt);
     const was = { x: car.x, z: car.z };
-    car.dist += pace * dt;
+    car.dist += car.speed * dt;
 
     const at = routeAt(route, car.dist);
     // A little way ahead on the line, so the offset is taken across the road
