@@ -17,6 +17,7 @@ import { daylightAt } from './daylight';
 import { AoPass } from './ao';
 import { CAR_PAINT } from './carshape';
 import { makeGradePass, setGradeHour } from './grade';
+import { fillWithoutReflections } from './lightmodel';
 import { DEFAULT_LOOK, type Look } from './look';
 import { Cityscape } from './cityscape';
 import { compensateForGrade, loadKestrelModel, wearPaint } from './glbcar';
@@ -236,6 +237,7 @@ export class CityView {
     // Authored car bodies (#584): fetched in the background, then the car is rebuilt.
     if (look.has('models')) void loadKestrelModel().then(() => { this.carStyle = '' as CarBody; });
     if (CAR_PAINT.clearcoat) this.car = makeCar('#d8442f');
+    fillWithoutReflections();
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
