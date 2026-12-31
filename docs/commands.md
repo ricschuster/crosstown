@@ -1,0 +1,81 @@
+# Commands
+
+The full list, moved out of `CLAUDE.md` to keep session start small. `CLAUDE.md`
+keeps the everyday ones and points here.
+
+Every tool in `tools/` opens with a comment saying what it measures, why it
+exists and how to call it; read that before running one. A **guard** exits
+non-zero and is a gate; a **report** asserts nothing.
+
+Everyday:
+
+- `npm run dev` - dev server with HMR (http://localhost:5173)
+- `npm run typecheck` - `tsc --noEmit`; run before considering a change done
+- `npm run test` - unit tests + playtests; `npm run playtest` is just the
+  headless playtests (drive `CityWorld`, assert outcomes)
+- `npm run build` - typecheck + production build to `dist/`
+- `npm run pwa` - serve `dist/`, cut the network, check the game still loads
+
+Looking (every real bug in the city so far was found by looking, not by a test):
+
+- `node tools/carview.mjs <body> <colour> <dir>` - one procedural car on a
+  plain background from five angles, the input to the image-to-3D pilot
+  (`tools/trellis/`, docs/research/car-pilot-trellis.md); our own model only
+- `npm run city` - the city from above to `screenshots/citymap.png`;
+  `-- --terrain` is the land alone, `-- --seed N` another seed
+- `npm run cityshot` - the 3D city from fixed viewpoints, own server;
+  `-- --view at --at x,z,heading` stands the car anywhere
+- `npm run sketch` - a *drawing* of a candidate map, touching nothing in
+  `src/`; the cheapest place to answer a question about the city's shape
+
+Driving and pursuit:
+
+- `npm run citylap` - guard: a reference driver round every route, empty and
+  with traffic, and against the ladder. The only driving baseline; compare to
+  `docs/city-baseline.json` after touching `constants.ts`, re-record with
+  `-- --out docs/city-baseline.json`. A route that comes back faster with
+  traffic, or does not finish, fails it (#210)
+- `npm run drivers` - report: the same routes for four driver tiers. Its route
+  flag moves with the driver as much as the route; never read it as "this
+  route is bad"
+- `npm run playthrough` - report: the whole game at every level, through the
+  only driver with the skill model (`patrol` and `endings` drive perfectly)
+- `npm run pace` - guard: an undamaged car outruns every heat level
+- `npm run endings` - report: busted / escaped / neither per heat level; watch
+  "neither"
+- `npm run patrol` - report: twenty minutes of free roam with the police live
+- `npm run trafficview` - report: traffic on screen against the reference's
+  0.60 a second
+- `npm run mapfit` - report: the network's pace profile (ADR-0011 wants about
+  60% of top speed); used for an area's pace check
+
+Map guards and reports:
+
+- `npm run ramps` - guard: every ramp can be climbed
+- `npm run grades` - guard: no arterial or boulevard is steeper than
+  `cutAndFill`'s cap
+- `npm run plan` - guard: the authored plan (#272) still fits the generated
+  ground; `-- --draw` over the relief
+- `npm run groundfit` - report: how every set piece sits on the ground
+
+Authoring (an editor loop: export, edit in the browser, sync back):
+
+- `npm run roadexport` / `roadsync` - the road editor and
+  `docs/roads-edited.json`
+- `npm run freewayexport` / `freewaysync` - the freeway loop editor and
+  `city/freeway.ts`
+- `npm run propexport -- --place P` / `propsync -- --place P` - an area's
+  editor (props, houses, roads, yards); places are the table in
+  `tools/suburbs.mjs`
+- Drafters, run once and then edited by hand: `suburbdraft` (streets),
+  `housedraft` (houses, hedges, trees, downtown's buildings), `worksdraft`
+  (Industrial and the railway), `quarrydraft`, `marrowdraft`, `marrowtracks`,
+  `islanddraft`, `downtowndraft` (downtown's trees, furniture, plazas and lawns),
+  `tidewaterdraft` (Tidewater Park's once-over), `highmoordraft` (Highmoor Park's), `industrialdraft` (Industrial's once-over: culls rail yards). Each replaces only its own ids on a re-run
+
+## Which one to reach for
+
+Playing the game finds the most, and is the step that gets skipped. Defects in
+the *city* have been found by looking at a picture (`city`, `cityshot`); defects
+in the *balance* by a number (`citylap`, `pace`, `endings`). When a probe says
+something surprising, suspect the probe first and confirm it a second way.

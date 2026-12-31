@@ -32,7 +32,7 @@ section explains how.
 
 ## What was surveyed
 
-The project brief; ADRs 0001-0010; `docs/HANDOFF.md`; `docs/map-exploration.md`;
+The project brief; ADRs 0001-0010; the handoff (now `docs/handoffs/`); `docs/map-exploration.md`;
 `docs/map-areas.md` (the order the map is finished in);
 #269 (the map's goal, in the owner's words); the issues that set pursuit, traffic,
 race and feel behaviour (#14, #70, #72, #166, #177, #180, #204, #210); and the
@@ -43,7 +43,7 @@ Three things found along the way that are simply out of date:
 
 - **The project brief promises a helicopter** "that keeps you seen so the
   answer is cover rather than speed". The helicopter was cut in #183 and cover
-  with it; `docs/HANDOFF.md` records why.
+  with it; `docs/handoffs/standing-notes-2026-09.md` records why.
 - **The brief sizes the city at 5 x 4 km.** ADR-0007 took it to about 10 x 8 km.
 - **CLAUDE.md says traffic "roughly halves the pace"** and treats that as the
   game. It is a true measurement of today's game. Question 2 asks whether it
@@ -112,7 +112,7 @@ driver.
   finished one area at a time, and `docs/map-areas.md` records that downtown
   (#268) goes **last**, by decision on 2026-09-18. Until then the generator's
   circuits have no streets to run on (`routesFor` finds none on the authored
-  map; `docs/HANDOFF.md`, "Known problems"), so each finished area gets its
+  map; `docs/handoffs/standing-notes-2026-09.md`, "Known problems"), so each finished area gets its
   event from a route laid by hand (`placedRoutes`, the Marrow Field Run,
   #311). Every one of those, and every major road an area adds, decides pace
   now, long before downtown does.

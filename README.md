@@ -195,7 +195,9 @@ tools/               citylap + citydriver, citymap, cityshot, pwacheck, icons
 
 - [Project brief](docs/design/00_project_brief.md) - what this is and why
 - [Architecture decisions](docs/decisions/) - ADRs for the choices that stick
-- [Session handoff](docs/HANDOFF.md) - where the project stands right now
+- [Priorities](docs/handoffs/PRIORITIES.md) - where the project stands right now
+- [Session handoffs](docs/handoffs/) - what each session did, by date
+- [Commands](docs/commands.md) - every script, and what each is for
 
 ## License
 

@@ -194,7 +194,7 @@ function angleTo(a, b) {
 const proving = city.routes.find((r) => r.kind === 'circuit');
 
 // Nothing to race without one. `routesFor` finds none on the authored map
-// until #271/#272 give it real blocks again (see HANDOFF.md), and a probe
+// until #271/#272 give it real blocks again (see docs/handoffs/standing-notes-2026-09.md), and a probe
 // that throws on that is worse than useless - it hides whatever the empty-lap
 // section above still had to say.
 if (!proving) {
