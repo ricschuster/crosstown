@@ -171,6 +171,7 @@ paragraph there and a line here, in the same PR.
   `CityWorld.rivalRoute`
 - A ladder rival is two fights: the race, then catching and wrecking the
   runner (#66); claiming does not put you in the car
+- The ladder ends once, with a card the save remembers was read - `finale.ts`
 - A race is checkpoints for you and a distance for the field (#70-#72) -
   `CityRace`, `city/routes.ts`
 - A car is a set of multipliers (#67, #434) - `cars.ts`,
