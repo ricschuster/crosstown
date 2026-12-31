@@ -24,7 +24,7 @@ const ANGLES = {
 const angles = (process.env.ANGLES ?? 'front,rear').split(',');
 const PAINT = {
   coupe: '#4a78b8', hatch: '#c8b23c', saloon: '#8d9299', roadster: '#2f8f6a', frame: '#e07a2a', wedge: '#7a3fb0', suv: '#5a6a3a',
-  pickup: '#a03a2a', muscle: '#c23a2a', gt: '#24406a', fastback: '#d8442f', hyper: '#e8c020', cobra: '#2a4a9a', brute: '#e8e8ea', pony: '#d06a20', viper: '#1f7a40',
+  pickup: '#a03a2a', muscle: '#c23a2a', gt: '#24406a', fastback: '#d8442f', hyper: '#e8c020', speedster: '#2a4a9a', brute: '#e8e8ea', pony: '#d06a20', longnose: '#1f7a40',
 };
 const names = (process.env.NAMES ?? [...Object.keys(PAINT), 'cop-saloon', 'cop-suv', 'cop-muscle', 'cop-gt'].join(',')).split(',');
 const cars = names.map((n) => (n.startsWith('cop-') ? { style: n.slice(4), cop: true, paint: '#15171d' } : { style: n, cop: false, paint: PAINT[n] }));

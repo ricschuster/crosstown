@@ -11,7 +11,7 @@ import {
 } from '../constants';
 import type { Rng } from './rng';
 import { BREAKABLE_PLACES } from './foundplaces';
-import { inWater } from './grid';
+import { inWater, roadHeightAt } from './grid';
 import { groundAt } from './terrain';
 import type { Breakable, City, CityRoad, Vec2 } from './types';
 
@@ -124,7 +124,9 @@ export function breakablesFor(rng: Rng, city: City): Breakable[] {
         id: id++,
         kind: 'stack',
         at: spot,
-        y: groundAt(city.terrain, spot.x, spot.z),
+        // The road's height, not the hill's: the terrain under a graded quarter
+        // is not what anybody drives on, and stacks placed by it were buried.
+        y: roadHeightAt(city, road, spot.x, spot.z),
         angle: Math.atan2(dir.x, dir.z),
         half: HALF.stack,
       });

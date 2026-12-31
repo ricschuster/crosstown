@@ -23,7 +23,7 @@
 /** The body styles a car can be drawn with (#434). */
 export type CarBody =
   | 'coupe' | 'hatch' | 'saloon' | 'roadster' | 'frame' | 'wedge' | 'suv' | 'pickup'
-  | 'muscle' | 'gt' | 'fastback' | 'hyper' | 'cobra' | 'brute' | 'pony' | 'viper';
+  | 'muscle' | 'gt' | 'fastback' | 'hyper' | 'speedster' | 'brute' | 'pony' | 'longnose';
 
 export interface CarProfile {
   /** Stable across saves: it is what a save file records. */
@@ -388,7 +388,7 @@ export const CARS: CarProfile[] = [
     grip: 0.94,
     nitro: 1.16,
     scale: 1.05,
-    body: 'viper',
+    body: 'longnose',
     source: 'street',
   },
   {
@@ -537,7 +537,7 @@ export const CARS: CarProfile[] = [
     grip: 0.99,
     nitro: 1.2,
     scale: 1.05,
-    body: 'cobra',
+    body: 'speedster',
     source: 'rival',
   },
   {

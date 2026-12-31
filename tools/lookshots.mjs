@@ -31,7 +31,7 @@ export const SHOTS = [
   { name: 'carnight', ref: 'none', place: 'downtown', hour: 21, orbit: 0.5, reach: 13, lift: 2.4 },
   { name: 'carsun', ref: 'none', place: 'downtown', hour: 17, orbit: 0.7, reach: 13, lift: 2.4 },
   // One car of each body shape, three-quarter, for `--shot body-wedge` and the like (#584).
-  ...Object.entries({ hatch: 'sparrow', saloon: 'switchback', roadster: 'current', frame: 'kite', wedge: 'halcyon', fastback: 'kestrel', muscle: 'ridgeback', gt: 'aria', hyper: 'nightfall', cobra: 'emberline', brute: 'obsidian', pony: 'outrider', viper: 'fang', suv: 'bulwark', pickup: 'bighorn' }).map(
+  ...Object.entries({ hatch: 'sparrow', saloon: 'switchback', roadster: 'current', frame: 'kite', wedge: 'halcyon', fastback: 'kestrel', muscle: 'ridgeback', gt: 'aria', hyper: 'nightfall', speedster: 'emberline', brute: 'obsidian', pony: 'outrider', longnose: 'fang', suv: 'bulwark', pickup: 'bighorn' }).map(
     ([body, car]) => ({ name: `body-${body}`, ref: 'none', place: 'downtown', hour: 13, orbit: 0.8, reach: body === 'suv' || body === 'pickup' ? 14 : 13, lift: 2.6, fov: body === 'suv' || body === 'pickup' ? 62 : 40, car }),
   ),
   { name: 'body-pickup-rear', ref: 'none', place: 'downtown', hour: 13, orbit: -2.4, reach: 14, lift: 4, fov: 62, car: 'bighorn' },

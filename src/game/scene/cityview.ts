@@ -173,7 +173,7 @@ export class CityView {
    * sun: the beam decal lights a flat road and nothing standing on it, and
    * what a driver needs to see at night is the wall, the tree and the car.
    */
-  private readonly headlights = new THREE.SpotLight('#fff0d0', 0, 95 * M, 0.5, 0.85, 0);
+  private readonly headlights = new THREE.SpotLight('#fff0d0', 0, 140 * M, 0.5, 0.85, 0);
   /** The hour the lights were last set to, so they are not rebuilt per frame. */
   private litAt = -1;
   /** And the cloud they were set for (#585). */
@@ -1237,9 +1237,9 @@ export class CityView {
     // Off by strength and not by `visible`, which would compile every shader
     // again at dusk. No decay: `distance` alone ends it.
     const nose = { x: Math.sin(world.heading), z: Math.cos(world.heading) };
-    this.headlights.intensity = 1.9 * this.lamps;
+    this.headlights.intensity = 2.4 * this.lamps;
     this.headlights.position.set(world.x + nose.x * 2 * M, world.y + 1.3 * M, world.z + nose.z * 2 * M);
-    this.headlights.target.position.set(world.x + nose.x * 40 * M, world.y, world.z + nose.z * 40 * M);
+    this.headlights.target.position.set(world.x + nose.x * 60 * M, world.y, world.z + nose.z * 60 * M);
 
     // The gate stands at the next checkpoint, so the route is something you
     // drive at rather than something you read off the minimap (#70).
@@ -1409,7 +1409,7 @@ export class CityView {
     const lit = Math.max(0, Math.min(1, amount));
     const beam = car.getObjectByName('beam') as THREE.Mesh | undefined;
     if (beam) {
-      (beam.material as THREE.MeshBasicMaterial).opacity = lit * 0.30;
+      (beam.material as THREE.MeshBasicMaterial).opacity = lit * 0.5;
       beam.visible = lit > 0.02;
     }
     setHalos(car, lit);

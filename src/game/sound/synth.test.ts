@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { CARS } from '../cars';
+import { voiceOf } from './gears';
 import {
+  EVERY_SOUND,
   SHOT_NAMES,
   engineLoop,
   gritLoop,
   noiseLoop,
   peakOf,
   shot,
+  soundNamed,
   sirenLoop,
   squealLoop,
   tunnelTail,
@@ -75,5 +79,16 @@ describe('the tunnel', () => {
     const x = tunnelTail(RATE, 0);
     expect(x.every(Number.isFinite)).toBe(true);
     expect(peakOf(x.slice(-RATE / 10))).toBeLessThan(peakOf(x) * 0.02);
+  });
+});
+
+describe('the names the worker makes them by', () => {
+  it('has the engine of every car, and gives each name its own sound', () => {
+    for (const car of CARS) {
+      const n = voiceOf(car).cylinders;
+      expect(EVERY_SOUND).toContain(n ? `engine${n}+` : 'whine');
+    }
+    expect(soundNamed(8000, 'shot:shift')).toEqual(shot(8000, 'shift'));
+    expect(soundNamed(8000, 'whine')).toEqual(whineLoop(8000));
   });
 });

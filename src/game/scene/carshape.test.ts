@@ -11,7 +11,7 @@ function boxOf(mesh: THREE.Mesh): THREE.Box3 {
   return new THREE.Box3().setFromObject(mesh);
 }
 
-const ALL = ['coupe', 'hatch', 'saloon', 'roadster', 'frame', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const;
+const ALL = ['coupe', 'hatch', 'saloon', 'roadster', 'frame', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'speedster', 'brute', 'pony', 'longnose'] as const;
 
 describe('the shape of a car', () => {
   it('stands on its wheels', () => {
@@ -91,7 +91,7 @@ describe('the shape of a car', () => {
 
   it('keeps every tyre under its own bodywork', () => {
     // A low shape with a big wheel is a tyre standing out of the bonnet.
-    for (const style of ['coupe', 'hatch', 'saloon', 'roadster', 'cobra', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'cobra', 'brute', 'pony', 'viper'] as const) {
+    for (const style of ['coupe', 'hatch', 'saloon', 'roadster', 'speedster', 'wedge', 'suv', 'pickup', 'fastback', 'muscle', 'gt', 'hyper', 'speedster', 'brute', 'pony', 'longnose'] as const) {
       const { wheels, floor, height } = carParts(WIDTH, style);
       for (const wheel of wheels) expect(boxOf(wheel).max.y, style).toBeLessThan(floor + height * 0.8);
     }
