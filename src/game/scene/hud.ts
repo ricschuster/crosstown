@@ -30,7 +30,7 @@ import { MODS } from '../mods';
 import { FIND_COLOUR, HAZARD, MAP_LEGEND, RAIL_COLOUR, RIVAL_COLOUR, SIGHT_COLOUR } from './legend';
 import { NITRO_LABELS } from '../nitrofill';
 import { guideLeft } from '../guide';
-import { CONTROLS } from '../controls';
+import { controlName, controlRows, using } from '../controls';
 import type { CityWorld } from '../cityworld';
 import type { CityRoute } from '../city/types';
 
@@ -369,7 +369,7 @@ export class Hud {
       ctx.fillText(`${part.name.toUpperCase()} UNLOCKED`, WIDTH / 2, HEIGHT / 2 - 100);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
       ctx.font = '500 14px system-ui, sans-serif';
-      ctx.fillText(`${part.detail}  ·  L, then CUSTOMIZE CAR`, WIDTH / 2, HEIGHT / 2 - 76);
+      ctx.fillText(`${part.detail}  ·  ${controlName('quick')}, then CUSTOMIZE CAR`, WIDTH / 2, HEIGHT / 2 - 76);
       ctx.globalAlpha = 1;
     }
 
@@ -404,7 +404,7 @@ export class Hud {
     ctx.fillText(found.blurb, WIDTH / 2, y + 92);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillText('you are driving it now  ·  L, then CHANGE CAR, to change back', WIDTH / 2, y + 108);
+    ctx.fillText(`you are driving it now  ·  ${controlName('quick')}, then CHANGE CAR, to change back`, WIDTH / 2, y + 108);
     ctx.globalAlpha = 1;
   }
 
@@ -863,7 +863,7 @@ export class Hud {
     ctx.fillText(
       `BILLBOARDS ${found.smashed.size}/${found.billboards.length}   ` +
         `CAMERAS ${found.clockedCount}/${found.cameras.length}   ` +
-        `CARS ${world.finds.owned.size}/${world.city.finds.length + 1}   TAB MAP`,
+        `CARS ${world.finds.owned.size}/${world.city.finds.length + 1}   ${controlName('map')} MAP`,
       WIDTH - 26,
       MINIMAP_SIZE + 48,
     );
@@ -916,7 +916,7 @@ export class Hud {
         ctx.fillText(`AMBUSH  ·  HEAT ${spot.level}`, WIDTH / 2, HEIGHT - 150);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
         ctx.font = '600 15px system-ui, sans-serif';
-        ctx.fillText('ENTER or BURNOUT  -  surrounded, engine off, get out', WIDTH / 2, HEIGHT - 126);
+        ctx.fillText(`${controlName('confirm')} or BURNOUT  -  surrounded, engine off, get out`, WIDTH / 2, HEIGHT - 126);
         return;
       }
 
@@ -934,7 +934,7 @@ export class Hud {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
         ctx.font = '600 15px system-ui, sans-serif';
         ctx.fillText(
-          `ENTER or BURNOUT  -  ${rivalStart.laps} laps, then wreck the ${challenger.car} to take it`,
+          `${controlName('confirm')} or BURNOUT  -  ${rivalStart.laps} laps, then wreck the ${challenger.car} to take it`,
           WIDTH / 2,
           HEIGHT - 126,
         );
@@ -998,10 +998,10 @@ export class Hud {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
       ctx.fillText(
         route.kind === 'speedrun'
-          ? 'ENTER or BURNOUT  -  one lap, on average speed'
+          ? `${controlName('confirm')} or BURNOUT  -  one lap, on average speed`
           : route.kind === 'sprint'
-            ? `ENTER or BURNOUT  -  ${(route.length / UNITS_PER_METRE / 1000).toFixed(1)} km to the finish against a field of ${FIELD_SIZE + 1}`
-            : `ENTER or BURNOUT  -  ${route.laps} laps against a field of ${FIELD_SIZE + 1}`,
+            ? `${controlName('confirm')} or BURNOUT  -  ${(route.length / UNITS_PER_METRE / 1000).toFixed(1)} km to the finish against a field of ${FIELD_SIZE + 1}`
+            : `${controlName('confirm')} or BURNOUT  -  ${route.laps} laps against a field of ${FIELD_SIZE + 1}`,
         WIDTH / 2,
         HEIGHT - 126,
       );
@@ -1027,7 +1027,7 @@ export class Hud {
         );
         ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
         ctx.font = '600 13px system-ui, sans-serif';
-        ctx.fillText('ENTER - skip', WIDTH / 2, HEIGHT - 60);
+        ctx.fillText(`${controlName('confirm')} - skip`, WIDTH / 2, HEIGHT - 60);
       } else {
         ctx.fillStyle = '#ffffff';
         ctx.font = '800 120px system-ui, sans-serif';
@@ -1424,11 +1424,12 @@ export class Hud {
     ctx.globalAlpha = 1;
 
     const hintY = first + view.rows.length * row + 12;
-    ctx.fillStyle = 'rgba(8, 12, 18, 0.7)';
-    ctx.fillRect(x + 16, hintY - 13, 250, 19);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    const hint = `${controlName('quick')} select   ${controlName('quickBack')} back   ${controlName('quickRow')} move`;
     ctx.font = '600 11px system-ui, sans-serif';
-    ctx.fillText('L select   J back   I / K move', x + 26, hintY);
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.7)';
+    ctx.fillRect(x + 16, hintY - 13, Math.max(250, ctx.measureText(hint).width + 20), 19);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.fillText(hint, x + 26, hintY);
 
     if (wheel.branch === 'mods' && wheel.depth === 1) this.loadout(world);
   }
@@ -1881,7 +1882,7 @@ export class Hud {
 
     const rows = MAP_LEGEND;
 
-    const keys = CONTROLS;
+    const keys = controlRows();
 
     const panel = (x: number, y: number, w: number, h: number, title: string) => {
       ctx.fillStyle = 'rgba(8, 12, 18, 0.82)';
@@ -1950,7 +1951,7 @@ export class Hud {
       }
       ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
       ctx.font = '500 12px system-ui, sans-serif';
-      ctx.fillText(label, lx + 34, y + 4);
+      ctx.fillText(label.replace('ENTER', controlName('confirm')), lx + 34, y + 4);
     });
 
     const kw = MAP_KEYS_W;
@@ -2092,7 +2093,7 @@ export class Hud {
     ctx.fillText('STUCK', WIDTH / 2, y + 30);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText('ENTER  -  back onto the road, heat and all', WIDTH / 2, y + 54);
+    ctx.fillText(`${controlName('confirm')}  -  back onto the road, heat and all`, WIDTH / 2, y + 54);
   }
 
   /**
@@ -2104,7 +2105,7 @@ export class Hud {
    * least urgent thing on screen by definition: it yields to everything.
    */
   private hint(world: CityWorld): void {
-    if (this.seenMap || this.touch?.active || world.lessons.current) return;
+    if (this.seenMap || using.device === 'touch' || world.lessons.current) return;
     if (world.busted || world.police.state !== 'clear') return;
     if (world.race.state !== 'idle' || world.ambush.state !== 'idle') return;
     if (world.claim.state !== 'idle') return;
@@ -2115,7 +2116,7 @@ export class Hud {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillText('TAB  -  map, legend and controls      ESC  -  pause', WIDTH / 2, 30);
+    ctx.fillText(`${controlName('map')}  -  map, legend and controls      ${controlName('pause')}  -  pause`, WIDTH / 2, 30);
   }
 
   /**
@@ -2123,7 +2124,7 @@ export class Hud {
    * hint sits: the middle is the road and the bottom is instruments.
    */
   private lesson(world: CityWorld): void {
-    const text = world.lessons.text(this.touch?.active);
+    const text = world.lessons.text();
     if (!text) return;
     const { ctx } = this;
     ctx.font = '600 17px system-ui, sans-serif';
@@ -2144,10 +2145,10 @@ export class Hud {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
     lines.forEach((line, i) => ctx.fillText(line, WIDTH / 2, 108 + i * 22));
-    if (this.touch?.active) return;
+    if (using.device === 'touch') return;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '500 12px system-ui, sans-serif';
-    ctx.fillText('H  -  no more tips', WIDTH / 2, 84 + height - 11);
+    ctx.fillText(`${controlName('skip')}  -  no more tips`, WIDTH / 2, 84 + height - 11);
   }
 
   private banners(world: CityWorld): void {
