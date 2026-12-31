@@ -988,6 +988,7 @@ export class Hud {
         this.notice('top', RIVAL_COLOUR, [
           { text: `#${challenger.rank}  ${challenger.name.toUpperCase()}`, size: SIZE.title, weight: 800, colour: RIVAL_COLOUR },
           { text: `a field of ${race.runners}`, size: SIZE.body },
+          ...this.easing(world),
         ]);
       }
       // Over the course the lights have not started, so there is no number to
@@ -1070,6 +1071,15 @@ export class Hud {
     this.arrow(world);
   }
 
+  /** Said wherever the rival is offered, when they are holding back (`easeFor`). */
+  private easing(world: CityWorld): Line[] {
+    const rival = world.currentRival;
+    if (!rival || world.rivalEases === 0) return [];
+    return [
+      { text: `${world.rivalEases} losses to ${rival.name}: they will hold back a little`, size: SIZE.body, colour: COLOUR.good },
+    ];
+  }
+
   /** What can be started from here, or the nearest start line there is. */
   private offer(world: CityWorld): void {
     // The Quick Menu lists the events itself, and a bust or the river is over it.
@@ -1105,6 +1115,7 @@ export class Hud {
           size: SIZE.body,
           colour: COLOUR.text,
         },
+        ...this.easing(world),
         ...this.purse(world),
       ]);
       return;

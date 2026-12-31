@@ -54,14 +54,42 @@ describe('the menus', () => {
   it('turns a level down to silence and no further, and the quality round', () => {
     const menu = new Menu(host());
     menu.show('settings');
+    go(menu, 'master');
     for (let i = 0; i < 12; i++) menu.act('left');
     expect(getSettings().master).toBe(0);
-    expect(menu.rows()[0].value).toBe('off');
+    expect(menu.rows()[menu.cursor].value).toBe('off');
     go(menu, 'quality');
     menu.act('left');
     expect(getSettings().quality).toBe('high');
     menu.act('select');
     expect(getSettings().quality).toBe('auto');
+  });
+
+  it('asks a new game how hard, with a double press giving Normal', () => {
+    const h = host();
+    const menu = new Menu(h);
+    menu.show('title');
+    menu.act('select');
+    expect(menu.screen).toBe('newgame');
+    expect(at(menu)).toBe('normal');
+    expect(h.play).not.toHaveBeenCalled();
+    menu.act('up');
+    menu.act('select');
+    expect(getSettings().difficulty).toBe('relaxed');
+    expect(h.play).toHaveBeenCalledOnce();
+  });
+
+  it('does not ask somebody who has been here, and lets them change it any time', () => {
+    const h = host(true);
+    const menu = new Menu(h);
+    menu.show('title');
+    menu.act('select');
+    expect(h.play).toHaveBeenCalledOnce();
+    menu.show('settings');
+    expect(at(menu)).toBe('difficulty');
+    menu.act('right');
+    expect(getSettings().difficulty).toBe('hard');
+    expect(menu.rows()[0].value).toBe('hard');
   });
 
   it('asks before deleting a save, and a double press keeps it', () => {

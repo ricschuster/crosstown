@@ -1,3 +1,4 @@
+import { DIFFICULTIES, DIFFICULTY_WORDS } from './difficulty';
 import { changeSettings, getSettings, QUALITIES } from './settings';
 
 /**
@@ -11,7 +12,7 @@ import { changeSettings, getSettings, QUALITIES } from './settings';
  */
 export type MenuAction = 'up' | 'down' | 'left' | 'right' | 'select' | 'back';
 
-export type ScreenId = 'title' | 'pause' | 'settings' | 'controls' | 'reset' | 'feedback';
+export type ScreenId = 'title' | 'newgame' | 'pause' | 'settings' | 'controls' | 'reset' | 'feedback';
 
 export interface MenuRow {
   id: string;
@@ -20,6 +21,8 @@ export interface MenuRow {
   value?: string;
   /** 0..1, for a row that is a level. */
   level?: number;
+  /** What it means, said while the cursor is on it. */
+  about?: string;
   select?: () => void;
   /** Left and right, for a row that can be turned up and down. */
   adjust?: (by: -1 | 1) => void;
@@ -67,13 +70,28 @@ export class Menu {
     switch (this.screen) {
       case 'title':
         return [
-          { id: 'play', label: this.host.started ? 'Continue' : 'Play', select: () => this.host.play() },
+          this.host.started
+            ? { id: 'play', label: 'Continue', select: () => this.host.play() }
+            : { id: 'play', label: 'Play', select: () => this.askDifficulty() },
           ...this.shared(),
+        ];
+      case 'newgame':
+        return [
+          ...DIFFICULTIES.map((difficulty) => ({
+            id: difficulty,
+            ...DIFFICULTY_WORDS[difficulty],
+            select: () => {
+              changeSettings({ difficulty });
+              this.host.play();
+            },
+          })),
+          this.back(),
         ];
       case 'pause':
         return [{ id: 'play', label: 'Resume', select: () => this.host.play() }, ...this.shared()];
       case 'settings':
         return [
+          this.difficulty(),
           this.level('master', 'Volume'),
           this.level('effects', 'Effects'),
           this.level('music', 'Music'),
@@ -136,6 +154,29 @@ export class Menu {
       value: level === 0 ? 'off' : `${Math.round(level * 100)}%`,
       adjust: (by) => changeSettings({ [key]: nudge(level, by) }),
     };
+  }
+
+  private difficulty(): MenuRow {
+    const { difficulty } = getSettings();
+    const turn = (by: -1 | 1) => {
+      const next = (DIFFICULTIES.indexOf(difficulty) + by + DIFFICULTIES.length) % DIFFICULTIES.length;
+      changeSettings({ difficulty: DIFFICULTIES[next] });
+    };
+    const { label, about } = DIFFICULTY_WORDS[difficulty];
+    return {
+      id: 'difficulty',
+      label: 'Difficulty',
+      value: label.toLowerCase(),
+      about: `${about} Changes with your next event.`,
+      adjust: turn,
+      select: () => turn(1),
+    };
+  }
+
+  /** A new game asks once, on the setting as it stands, so a double press is the default. */
+  private askDifficulty(): void {
+    this.enter('newgame');
+    this.point(DIFFICULTIES.indexOf(getSettings().difficulty));
   }
 
   private quality(): MenuRow {

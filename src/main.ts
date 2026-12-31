@@ -2,6 +2,7 @@ import './style.css';
 import { WIDTH, HEIGHT } from './game/constants';
 import { showFailure } from './failure';
 import { Loading, painted } from './loading';
+import { onSettings } from './game/settings';
 
 const found = document.getElementById('game');
 if (!(found instanceof HTMLCanvasElement)) {
@@ -80,6 +81,9 @@ async function boot(stage: HTMLElement): Promise<void> {
     ]);
     const hud = new Hud(canvas.getContext('2d') as CanvasRenderingContext2D);
     const world = new CityWorld(city, { weather: true });
+    onSettings((settings) => {
+      world.difficulty = settings.difficulty;
+    });
     // The HUD canvas doubles as the touch layer: it is where the on-screen
     // controls are drawn, and hit-testing has to happen in the same
     // coordinates as the drawing (#89).

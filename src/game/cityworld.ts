@@ -147,6 +147,7 @@ import { Garage } from './garage';
 import { CARS, STARTER_CAR, colourName, type CarProfile } from './cars';
 import { CityRace, ordinaryPace, type RaceRival } from './cityrace';
 import { eventsFor, type CarEvent } from './carevents';
+import { easeFor, termsFor, type Difficulty, type Losses } from './difficulty';
 import { CityAmbush } from './cityambush';
 import { CityClaim } from './cityclaim';
 import { Story } from './story';
@@ -311,6 +312,8 @@ export interface CityWorldOptions {
   fieldBodies?: boolean;
   /** Drifting (#351), on by default with `DRIFT_ENABLED`. */
   drift?: boolean;
+  /** How hard events fight back (default `normal`, which is the tuning itself). */
+  difficulty?: Difficulty;
   /** Showers (#585), off by default so a playtest's road is always dry. */
   weather?: boolean;
 }
@@ -537,6 +540,10 @@ export class CityWorld {
    */
   markerPath: { x: number; z: number }[] = [];
   private sinceAim = 0;
+  /** What the next event will be run at. Free to change: one under way keeps its own. */
+  difficulty: Difficulty;
+  /** Goes lost to the rival being faced, for the safety net. Saved. */
+  losses: Losses | null = null;
   /** How many ladder rivals have been beaten. Saved, so it survives a reload. */
   beaten = 0;
 
@@ -629,6 +636,7 @@ export class CityWorld {
       this.chasedRace ? this.race.roadAhead(minLead, maxLead, lead, beforeGate) : null;
     this.withTraffic = options.traffic ?? true;
     this.weather = new Weather(options.weather ?? false);
+    this.difficulty = options.difficulty ?? 'normal';
     // The trucks are traffic, so an empty city has none. They only move with
     // traffic on, and left in a city without it they were four parked walls:
     // the empty lap of the Halloway Rim ran into one on the rim road and
@@ -654,6 +662,7 @@ export class CityWorld {
     this.lessons.load(saved.lessons);
     this.beaten = saved.beaten;
     if (saved.hurt) this.claim.hurt = { rank: saved.hurt[0], damage: saved.hurt[1] };
+    if (saved.losses) this.losses = { rank: saved.losses[0], count: saved.losses[1] };
     this.drive(this.finds.car);
     this.spawn();
   }
@@ -992,6 +1001,14 @@ export class CityWorld {
   /** Will they take the call? The ladder is gated on Rep, not on wins. */
   get challengeReady(): boolean {
     return unlocked(this.currentRival, this.rep.total);
+  }
+
+  /**
+   * How many losses in a row have the next rival holding back, or 0 when they
+   * are not. For the HUD to say so: it is never done quietly.
+   */
+  get rivalEases(): number {
+    return easeFor(this.difficulty, this.currentRival, this.losses) > 0 ? (this.losses?.count ?? 0) : 0;
   }
 
   /** How much more Rep the next challenge wants. Zero once it is unlocked. */
@@ -1433,7 +1450,7 @@ export class CityWorld {
     }
     if (this.withPolice && (this.race.state === 'idle' || this.chasedRace)) {
       this.police.heatCeiling = this.race.state === 'racing' ? this.raceHeat : 1;
-      this.police.paceLimit = this.race.state === 'racing' ? REFERENCE_TOP_SPEED * RACE_CHASE_PACE : Infinity;
+      this.police.paceLimit = this.race.state === 'racing' ? REFERENCE_TOP_SPEED * RACE_CHASE_PACE * this.race.terms.chase : Infinity;
       // What the pursuit has paid so far is what it has to lose (#178).
       // Recorded on the step it opens, before anything is earned in it.
       const wanted = this.police.state !== 'clear';
@@ -1448,7 +1465,10 @@ export class CityWorld {
       if (this.police.busted && !this.busted) {
         // Busted mid-race is the race lost (#349), and then the pursuit's
         // stake on top, like any other bust.
-        if (this.race.state === 'racing') this.rep.award('raceLoss');
+        if (this.race.state === 'racing') {
+          this.rep.award('raceLoss');
+          this.countLoss(this.race.challenger);
+        } else if (this.claim.state === 'running') this.countLoss(this.claim.rival);
         this.raceChase = -1;
         this.busted = true;
         this.bustHold = CITY_BUST_HOLD;
@@ -1529,7 +1549,8 @@ export class CityWorld {
 
   /** Line up for a race: a rival's when `ladder`, an ordinary one otherwise (#419). */
   private startRace(route: CityRoute, rival: Rival, ladder: boolean): void {
-    this.race.begin(route, rival, ladder);
+    const ease = ladder ? easeFor(this.difficulty, rival, this.losses) : 0;
+    this.race.begin(route, rival, ladder, termsFor(this.difficulty, ease));
     this.speed = 0;
     this.x = route.start.x;
     this.z = route.start.z;
@@ -1570,7 +1591,8 @@ export class CityWorld {
    */
   private get raceHeat(): number {
     const difficulty = this.race.challenger?.difficulty ?? 0;
-    const level = Math.round(RACE_CHASE_LEVEL + RACE_CHASE_LEVEL_PER_DIFFICULTY * difficulty);
+    const called = Math.round(RACE_CHASE_LEVEL + RACE_CHASE_LEVEL_PER_DIFFICULTY * difficulty);
+    const level = Math.max(1, Math.min(HEAT_LEVEL_COUNT, called + this.race.terms.heat));
     return (level - 0.5) / HEAT_LEVEL_COUNT;
   }
 
@@ -1612,7 +1634,11 @@ export class CityWorld {
       // was taken off them in the race (#350), and there is nothing to run in.
       if (rival && this.race.tookOut) this.claimCar(rival);
       else if (rival) this.startClaim(rival);
-    } else if (paid !== undefined && place !== null) {
+      this.savedAt = -1;
+      return;
+    }
+    this.countLoss(rival);
+    if (paid !== undefined && place !== null) {
       this.rep.award('racePlace', 1, paid / REP_RACE_WIN, `${ORDINAL[place]} PLACE`);
     } else {
       this.rep.award('raceLoss');
@@ -1622,7 +1648,7 @@ export class CityWorld {
 
   /** They run for it, and the police come out for both of you. */
   private startClaim(rival: Rival): void {
-    if (!this.claim.begin(rival, this, this.onRoad)) return;
+    if (!this.claim.begin(rival, this, this.onRoad, this.race.terms)) return;
     // A ladder rival draws heat of their own. Running one down while being
     // chased yourself is the point of the second half.
     this.police.heat = Math.max(this.police.heat, CLAIM_HEAT);
@@ -1638,13 +1664,22 @@ export class CityWorld {
     const rival = this.claim.rival;
     // What they took is worth keeping even when they get away.
     this.savedAt = -1;
+    if (this.claim.state === 'lost') this.countLoss(rival);
     if (this.claim.state !== 'won' || !rival) return;
     this.claimCar(rival);
+  }
+
+  /** Another go that ended without the car, whichever half of it was lost. */
+  private countLoss(rival: Rival | null): void {
+    if (!rival) return;
+    const before = this.losses?.rank === rival.rank ? this.losses.count : 0;
+    this.losses = { rank: rival.rank, count: before + 1 };
   }
 
   /** The car is yours and the ladder moves: the end of a ladder fight. */
   private claimCar(rival: Rival): void {
     this.beaten = Math.min(RIVALS.length, this.beaten + 1);
+    this.losses = null;
     this.rep.award('claim', this.level);
     this.finds.claim(rival.carId);
     this.savedAt = -1;
@@ -2029,6 +2064,7 @@ export class CityWorld {
       lessons: [...this.lessons.done],
       beaten: this.beaten,
       hurt: this.claim.hurt ? [this.claim.hurt.rank, this.claim.hurt.damage] : null,
+      losses: this.losses ? [this.losses.rank, this.losses.count] : null,
     });
   }
 
