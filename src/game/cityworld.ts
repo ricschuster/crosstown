@@ -144,6 +144,7 @@ import { eventsFor, type CarEvent } from './carevents';
 import { CityAmbush } from './cityambush';
 import { CityClaim } from './cityclaim';
 import { Story } from './story';
+import { Lessons } from './lessons';
 import { Radio } from './radio';
 import { NitroCounters, leftOfCentre, type NitroSource } from './nitrofill';
 import { newlyReached } from './milestones';
@@ -483,6 +484,8 @@ export class CityWorld {
   readonly radio = new Radio();
   /** The story's captions (#362), watched like the radio. */
   readonly story = new Story();
+  /** What a new player is told in the first minutes. Off until the front door turns it on. */
+  readonly lessons = new Lessons();
   /** What has been refilling the nitrous lately, for the HUD (#351). */
   readonly nitroCounters = new NitroCounters();
   /** The line across the top when the pursuit changes (#356). */
@@ -623,6 +626,7 @@ export class CityWorld {
     for (const id of saved.milestones) this.milestones.add(id);
     for (const [id, place] of saved.events) this.results.set(id, place);
     for (const id of saved.story) this.story.seen.add(id);
+    this.lessons.load(saved.lessons);
     this.beaten = saved.beaten;
     this.drive(this.finds.car);
     this.spawn();
@@ -1097,6 +1101,19 @@ export class CityWorld {
       rivals: RIVALS.length,
       lastBeaten: this.beaten > 0 ? RIVALS[this.beaten - 1].name : null,
     });
+    this.lessons.update(dt, {
+      speedFrac: Math.abs(this.speed) / REFERENCE_TOP_SPEED,
+      steering: input.left || input.right,
+      boosting: this.boosting,
+      guided: this.marker !== null,
+      atStart: this.atStartLine !== null || this.atRivalStart !== null,
+      racing: this.race.state !== 'idle' || this.ambush.state !== 'idle' || this.claim.state !== 'idle',
+      busy: this.busted || this.dunked > 0 || this.police.state !== 'clear' || this.canRecover,
+    });
+    if (this.lessons.changed) {
+      this.lessons.changed = false;
+      this.savedAt = -1;
+    }
     // Watched rather than told (#76): every system that could raise a callout
     // already says what it is doing, and asking them here is one place that
     // can be wrong instead of eight places that can forget to speak.
@@ -1924,6 +1941,15 @@ export class CityWorld {
     if (this.sinceSave < REP_SAVE_INTERVAL) return;
     this.sinceSave = 0;
     if (this.rep.total === this.savedAt) return;
+    this.save();
+  }
+
+  /**
+   * Write everything out now. The timer in `persist` is enough while driving;
+   * this is for the moments a player is likely to leave from, like a pause or
+   * the tab being hidden.
+   */
+  save(): void {
     this.savedAt = this.rep.total;
     saveProgress({
       ...loadProgress(),
@@ -1939,6 +1965,7 @@ export class CityWorld {
       milestones: [...this.milestones],
       events: [...this.results],
       story: [...this.story.seen],
+      lessons: [...this.lessons.done],
       beaten: this.beaten,
     });
   }

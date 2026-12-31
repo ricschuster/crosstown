@@ -1,5 +1,17 @@
 import type { Plugin } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
+// @ts-ignore Node's types are not a dependency, and one call does not earn them one.
+import { execSync } from 'node:child_process';
+import { version } from './package.json' with { type: 'json' };
+
+/** The commit this was built from, so a bug report names a build. */
+function commit(): string {
+  try {
+    return String(execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+  } catch {
+    return 'no commit'; // built from a download rather than a checkout
+  }
+}
 
 /**
  * What is copied out of `public/` and never passes through the bundle.
@@ -115,6 +127,10 @@ self.addEventListener('fetch', (event) => {
 export default defineConfig({
   base: './',
   server: { open: false },
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+    __APP_COMMIT__: JSON.stringify(commit()),
+  },
   plugins: [serviceWorker()],
   test: {
     // A save now survives within a process (#101), which is right for a tab

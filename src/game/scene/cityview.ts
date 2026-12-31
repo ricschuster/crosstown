@@ -17,6 +17,8 @@ import { daylightAt } from './daylight';
 import { AoPass } from './ao';
 import { CAR_PAINT } from './carshape';
 import { makeGradePass, setGradeHour } from './grade';
+import { fillWithoutReflections } from './lightmodel';
+import { onSettings } from '../settings';
 import { DEFAULT_LOOK, type Look } from './look';
 import { Cityscape } from './cityscape';
 import { compensateForGrade, loadKestrelModel, wearPaint } from './glbcar';
@@ -41,6 +43,15 @@ import {
 } from '../constants';
 
 const M = UNITS_PER_METRE;
+
+/**
+ * What the loop is doing with the world. `title`: the city runs and nobody is
+ * driving. `paused`: nothing moves, nothing sounds, and nothing is drawn that
+ * is not already on the screen.
+ */
+export type ViewMode = 'driving' | 'title' | 'paused';
+
+const NO_INPUT: InputState = { up: false, down: false, left: false, right: false, nitro: false, confirm: false };
 
 /** Half-width of the sun shadow frustum, and its map's side in texels (#580). */
 const SHADOW_REACH = 220 * M;
@@ -200,7 +211,7 @@ export class CityView {
   private readonly spikePlates: THREE.Mesh[] = [];
   private readonly repairShops: THREE.Group[] = [];
   private siren = 0;
-  /** The Quick Wheel (#90). Held open with Q while the world runs on. */
+  /** The Quick Wheel (#90). Opened with L while the world runs on. */
   private readonly wheel = new QuickWheel();
   /** Keys that were down last frame, so a hold is not nine presses. */
   private readonly wasDown = new Set<string>();
@@ -216,6 +227,13 @@ export class CityView {
   private readonly audio = new GameAudio();
   private readonly director: CameraDirector;
   private accumulator = 0;
+  private mode: ViewMode = 'driving';
+  /** The picture is out of date although the world has not moved: a resize. */
+  private stale = true;
+  /** How far round the title's camera has gone. */
+  private orbit = 0;
+  /** A frame threw. The loop has stopped; this is the last thing it does. */
+  onCrash: ((error: unknown) => void) | null = null;
   /** Confirm as of last frame, so a flyover skips on a press and not on the hold that started the race (#359). */
   private confirmWas = false;
 
@@ -236,6 +254,7 @@ export class CityView {
     // Authored car bodies (#584): fetched in the background, then the car is rebuilt.
     if (look.has('models')) void loadKestrelModel().then(() => { this.carStyle = '' as CarBody; });
     if (CAR_PAINT.clearcoat) this.car = makeCar('#d8442f');
+    fillWithoutReflections();
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -352,6 +371,7 @@ export class CityView {
     this.world = world;
     this.hud = hud;
     this.car.visible = true;
+    onSettings((settings) => this.audio.setLevels(settings));
 
     // Bound to the HUD canvas rather than the WebGL one: the HUD is the layer
     // the buttons are drawn on, and hit-testing has to happen in the same
@@ -627,6 +647,12 @@ export class CityView {
 
   private listen(canvas: HTMLCanvasElement): void {
     addEventListener('keydown', (e) => {
+      // Only a real press. The Enter that picked Play in a menu goes on
+      // repeating into the game, and would skip a flyover or start an event.
+      if (e.repeat) {
+        if (e.key === 'Tab') e.preventDefault();
+        return;
+      }
       // WebAudio will not start without a gesture, and this is the first one
       // most players make. Safe to call repeatedly.
       this.audio.start();
@@ -653,12 +679,35 @@ export class CityView {
   }
 
   resize(width: number, height: number): void {
+    this.stale = true;
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
     // The bloom buffers are a blur, not detail: at half size they cost a
     // quarter as much and look the same.
     this.bloom.setSize(width * BLOOM_SCALE, height * BLOOM_SCALE);
+  }
+
+  /** Drive, sit at the title, or stop (`ViewMode`). */
+  setMode(mode: ViewMode): void {
+    this.mode = mode;
+    // Whatever was held is not held any more: the key will come up over a menu
+    // or another window, where nobody here hears it.
+    this.held.clear();
+    this.wasDown.clear();
+    this.dragging = false;
+    this.accumulator = 0;
+    this.audio.hush(mode === 'paused');
+  }
+
+  /** From a key or a click on a menu, which never reaches this class's own listeners. */
+  wakeAudio(): void {
+    this.audio.start();
+  }
+
+  /** Draw once more although nothing has moved, for a change that shows while paused. */
+  redraw(): void {
+    this.stale = true;
   }
 
   /** Fly, then draw. Speed scales with height, so the whole map is reachable. */
@@ -766,13 +815,24 @@ export class CityView {
    * every number the playtests assert on is a number about this machine.
    */
   private driveFrame(dt: number, world: CityWorld): void {
+    if (this.mode === 'paused') {
+      // The last frame stays on the screen by itself, so a paused laptop can
+      // rest. A resize clears the canvas, and that is the one redraw needed.
+      if (this.stale) {
+        this.stale = false;
+        this.renderer.render(this.scene, this.camera);
+        this.hud?.draw(world);
+      }
+      return;
+    }
+    const title = this.mode === 'title';
     // One reading of "is this control held", whether it came from a key or a
     // thumb. Everything below asks this and nothing below knows which it was.
     const touch = this.touch;
     const held = (id: ControlId | null, ...keys: string[]) =>
       keys.some((k) => this.held.has(k)) || (id !== null && touch !== null && touch.pressed(id));
 
-    const input: InputState = {
+    const input: InputState = title ? NO_INPUT : {
       up: held('up', 'w', 'arrowup'),
       down: held('down', 's', 'arrowdown'),
       left: held('left', 'a', 'arrowleft'),
@@ -851,6 +911,8 @@ export class CityView {
     // Tab holds the collection map open: what has been found, and where the
     // rest of it is. Held rather than toggled, so it cannot be left up.
     if (this.hud) this.hud.showMap = held('map', 'tab');
+    world.lessons.map(held('map', 'tab'));
+    if (held(null, 'h')) world.lessons.skip();
     if (this.hud) this.hud.flyover = this.director.mode === 'flyover';
     this.quickWheel(world, held);
 
@@ -985,7 +1047,7 @@ export class CityView {
       Infinity,
     );
     this.audio.update({
-      playing: true,
+      playing: !title,
       speedFrac: Math.min(1, Math.abs(world.speed) / REFERENCE_TOP_SPEED),
       boosting: world.boosting,
       sirenLevel:
@@ -995,7 +1057,9 @@ export class CityView {
     });
     if (world.radio.justSpoke) this.audio.squelch();
 
-    const shot = this.director.update(dt, world);
+    // The director is not asked at the title, so its opening pass is still to
+    // come when the player picks Play.
+    const shot = title ? this.titleShot(dt, world) : this.director.update(dt, world);
     this.camera.position.copy(shot.position);
     this.camera.lookAt(shot.target);
     if (Math.abs(this.camera.fov - shot.fov) > 0.01) {
@@ -1011,7 +1075,23 @@ export class CityView {
     this.skyDome.position.copy(this.camera.position);
     this.shadows();
     this.renderer.render(this.scene, this.camera);
-    this.hud?.draw(world);
+    if (!title) this.hud?.draw(world);
+    this.stale = false;
+  }
+
+  /** A slow turn round the parked car, with the street going about its day. */
+  private titleShot(dt: number, world: CityWorld): { position: THREE.Vector3; target: THREE.Vector3; fov: number } {
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.orbit += dt * 0.06;
+    const angle = world.heading + 0.7 + this.orbit;
+    const x = world.x + Math.sin(angle) * 24 * M;
+    const z = world.z + Math.cos(angle) * 24 * M;
+    // Aimed to the left of the car, which puts it right of the words.
+    const aside = 6 * M;
+    return {
+      position: new THREE.Vector3(x, Math.max(world.y, this.groundY(x, z)) + 6 * M, z),
+      target: new THREE.Vector3(world.x - Math.cos(angle) * aside, world.y + 2 * M, world.z + Math.sin(angle) * aside),
+      fov: 50,
+    };
   }
 
   /**
@@ -1225,7 +1305,14 @@ export class CityView {
 
   start(): void {
     const loop = () => {
-      this.frame();
+      try {
+        this.frame();
+      } catch (error) {
+        // Not retried: a frame that throws once throws sixty times a second.
+        this.audio.hush(true);
+        this.onCrash?.(error);
+        throw error;
+      }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

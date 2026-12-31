@@ -2903,3 +2903,14 @@ export const STORY_GAP = 1.5;
 export const RADIO_LINES = 3;
 /** Anything still queued after this is stale news and is dropped. */
 export const RADIO_QUEUE = 4;
+
+/**
+ * The first minutes (`lessons.ts`). Driving is learned after a few seconds at a
+ * real pace, the nitrous after a proper squeeze rather than a brushed key, and
+ * a line nobody acts on leaves after `LESSON_PATIENCE` seconds on screen.
+ */
+export const LESSON_DRIVE_FRAC = 0.25;
+export const LESSON_DRIVE_TIME = 2.5;
+export const LESSON_NITRO_TIME = 0.6;
+export const LESSON_GAP = 1.5;
+export const LESSON_PATIENCE = 45;
