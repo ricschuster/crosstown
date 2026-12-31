@@ -337,6 +337,13 @@ head-scratching to find. `scene/cityview.ts`, where the renderer is built,
 has the comment; `three/examples/jsm` ships inside the three.js package
 already bought by ADR-0004.
 
+**The fill light does not reflect** (issue #653). three.js 0.188 began
+reflecting hemisphere light in every physical material, which paled the brick
+and faded the tyre marks. `scene/lightmodel.ts` clears that one term before
+anything is compiled, so the city keeps the response its colours were chosen
+under; the sky's reflection is the environment map's job. It patches a
+three.js shader chunk, so its test is what a version bump has to pass.
+
 **The radio watches; it is not told** (issue #76). `radio.ts`'s doc comment
 has the reasoning for watching the pursuit rather than being told about it.
 The lines are a table because they are content: the tone of a pursuit is in
