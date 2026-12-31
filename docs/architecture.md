@@ -315,6 +315,10 @@ with no WebAudio in it, so the tests can say a loop meets itself and nothing
 clips; `audio.ts` is the only file that plays anything. Its voices are made
 once and lent to the nearest cars, never made per car. Menu clicks are on a bus
 of their own, because a pause silences the game under them.
+`sound/score.ts` decides which of three pieces plays (cruising, racing,
+pursuit): up at once, down only after `CALM` seconds of quiet, and muffled while
+they search. `sound/compose.ts` writes them, in a worker, into a ring, so a loop
+has no seam; `sound/jukebox.ts` fades between them.
 
 **Pause is not the Quick Menu.** Escape or P, or hiding the tab, stops the
 world: `CityView.setMode('paused')` steps nothing, draws nothing new and hushes

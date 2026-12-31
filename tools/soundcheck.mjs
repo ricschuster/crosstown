@@ -4,11 +4,12 @@
 // can: the game's own `GameAudio` is rendered offline in headless Chromium and
 // the samples are read. It fails on a NaN, a clipped sample, a drive too quiet
 // or too loud, an engine whose note is not at its revs, sound coming through a
-// mute, a pause or a level at nothing, or a one-shot that never lets go.
+// mute, a pause or a level at nothing, a one-shot that never lets go, or a click
+// where a piece of music comes round.
 //
 // Usage:
 //   npm run soundcheck                    # the checks
-//   npm run soundcheck -- --out <dir>     # and the demo as a file to listen to,
+//   npm run soundcheck -- --out <dir>     # and the demo and music as files to listen to,
 //                                         # MP3 with ffmpeg on the path, else WAV
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -89,16 +90,45 @@ try {
     'at the title, with music off': null,
   })) {
     const quiet = await inPage(async (s, how) => {
-      const act = how ? eval(how) : (a) => a.setLevels({ master: 1, effects: 1, music: 0 });
+      const act = how ? eval(how) : () => {};
       const loud = (t) => {
         const heard = { ...s.demo()(38 + (t % 5)), sources: [{ key: s, kind: 'siren', distance: 10, pan: 0, behind: 0, doppler: 1, pace: 0.4 }] };
         return how || t < 1 ? heard : { ...s.still(), driving: false };
       };
-      const x = await s.render(4, loud, { each: (a, t) => t >= 1 && act(a) });
+      const x = await s.render(4, loud, { levels: { master: 1, effects: 1, music: how ? 1 : 0 }, each: (a, t) => t >= 1 && act(a) });
       return { before: s.stats(x, 0.3, 1).rms, after: s.stats(x, 2.8, 4).peak };
     }, how);
     check(`silent when ${name}`, quiet.before > 0.02 && quiet.after < 1e-4, `${db(quiet.before)} before, ${db(quiet.after)} after`);
   }
+
+  for (const track of ['cruise', 'race', 'pursuit']) {
+    const m = await inPage(async (s, { track, keep }) => {
+      const x = await s.loop(track);
+      const end = s.secondsOf(track);
+      return { all: s.stats(x, 2), join: s.stats(x, end - 0.02, end + 0.1), end, file: keep ? s.wav(x) : '' };
+    }, { track, keep: !!out });
+    check(`${track}: ${m.end.toFixed(1)} s, clean, and no click where it comes round`,
+      m.all.bad === 0 && m.all.peak < 0.9 && m.all.rms > 0.03 && m.join.step <= m.all.step,
+      `rms ${db(m.all.rms)}, peak ${db(m.all.peak)}, biggest step ${m.join.step.toFixed(3)} at the join and ${m.all.step.toFixed(3)} anywhere`);
+    save(`music-${track}`, m.file);
+  }
+  const moves = await inPage(async (s, keep) => {
+    const x = await s.changes();
+    const at = (a, b) => s.stats(x, a, b);
+    return { all: at(0), pieces: x.pieces, parts: [at(3, 6), at(8, 11), at(13, 16), at(19, 24), at(27, 31)], file: keep ? s.wav(x) : '' };
+  }, !!out);
+  check('the music changes without a hole or a clip, and puts the others away',
+    moves.all.bad === 0 && moves.all.peak < 0.9 && moves.parts.every((p) => p.rms > 0.02) && moves.pieces === 1,
+    moves.parts.map((p) => db(p.rms)).join(', '));
+  check('and is heard through a wall while they search', moves.parts[2].step < moves.parts[1].step * 0.4,
+    `biggest step ${moves.parts[1].step.toFixed(3)} in the open, ${moves.parts[2].step.toFixed(3)} hidden`);
+  save('music-changes', moves.file);
+  const under = await inPage(async (s) => ({
+    music: s.stats(await s.together({ master: 1, effects: 0, music: 0.7 }), 3).rms,
+    effects: s.stats(await s.together({ master: 1, effects: 1, music: 0 }), 3).rms,
+  }));
+  check('at the default levels the music sits under the engine, not under the floor',
+    under.music < under.effects && under.music > under.effects * 0.25, `music ${db(under.music)}, engine ${db(under.effects)}`);
 
   const long = await inPage(async (s) => {
     const x = await s.render(120, (t) => {
