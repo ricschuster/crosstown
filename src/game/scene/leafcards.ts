@@ -170,13 +170,30 @@ export function leafTexture(kind: LeafKind, autumn = false): THREE.Texture | nul
  */
 export function leafMaterial(kind: LeafKind, autumn = false): THREE.MeshLambertMaterial {
   const map = leafTexture(kind, autumn);
-  return new THREE.MeshLambertMaterial({
+  const material = new THREE.MeshLambertMaterial({
     map: map ?? undefined,
     color: map ? '#ffffff' : kind === 'conifer' ? '#2e5234' : '#4f7d3a',
     alphaTest: 0.5,
     side: THREE.DoubleSide,
   });
+  // Thinned out right in front of the lens: a chase camera that swings through
+  // a street tree filled the screen with it. Dots rather than blending, for
+  // the reason above, and only in the picture - its shadow stays whole.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `#include <alphatest_fragment>
+      float leafNear = smoothstep(${LEAF_GONE.toFixed(1)}, ${LEAF_WHOLE.toFixed(1)}, length(vViewPosition));
+      if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= leafNear) discard;`,
+    );
+  };
+  material.customProgramCacheKey = () => 'leaf-near';
+  return material;
 }
+
+/** World units from the camera at which foliage is gone, and is whole again. */
+const LEAF_GONE = 540;
+const LEAF_WHOLE = 1500;
 
 export function disposeLeafTextures(): void {
   for (const t of textures.values()) t.dispose();

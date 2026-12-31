@@ -89,7 +89,8 @@ export function makeCar(color: string, cop = false, style: CarBody = 'coupe'): T
       }),
     );
     wash.name = 'siren-wash';
-    wash.position.y = 7;
+    // Over the kerb as well: any lower and the pavement cut it off in a line.
+    wash.position.y = 30;
     wash.visible = false;
     car.add(wash);
   }
@@ -278,6 +279,8 @@ export class CarPool {
   /** This frame's cars, in the order they were placed. */
   private placed: THREE.Group[] = [];
   private readonly taken = new Set<THREE.Group>();
+  /** Cars built so far by every pool, so the view knows when one is new. */
+  static built = 0;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -305,6 +308,7 @@ export class CarPool {
     if (!car) {
       car = makeCar(color, this.cop, style);
       this.pool.push({ car, style });
+      CarPool.built++;
       this.scene.add(car);
     }
     this.taken.add(car);
@@ -322,6 +326,32 @@ export class CarPool {
     if ((body.material as THREE.Material).userData.wear) compensateForGrade(paint);
     if (dim !== 1) paint.multiplyScalar(dim);
     return car;
+  }
+
+  /**
+   * Fade whatever stands between the camera and the player, `solid` saying how
+   * much of each car is left (`crowd.ts`). The paint goes thin and the glass
+   * and wheels, whose materials every car shares, go at the halfway mark. The
+   * lamps and the light it throws stay, so a cruiser on your bumper is felt.
+   */
+  seeThrough(solid: (car: THREE.Object3D) => number): void {
+    for (const car of this.placed) {
+      const share = solid(car);
+      if (share === (car.userData.solid ?? 1)) continue;
+      car.userData.solid = share;
+      const body = car.children[0] as THREE.Mesh;
+      const paint = body.material as THREE.Material;
+      if (paint.transparent !== share < 1) {
+        paint.transparent = share < 1;
+        paint.depthWrite = share === 1;
+        paint.needsUpdate = true;
+      }
+      paint.opacity = 0.16 + 0.84 * share;
+      for (const part of car.children) {
+        if (part === body || (part.name !== '' && part.name !== 'lightbar') || !(part instanceof THREE.Mesh)) continue;
+        part.visible = share > 0.5;
+      }
+    }
   }
 
   /** Call before placing this frame's cars. */
@@ -367,7 +397,8 @@ export class CarPool {
       const wash = car.getObjectByName('siren-wash') as THREE.Mesh | undefined;
       if (wash) {
         // Black on a patrol, whose lights are off: `flashLightbars`.
-        (wash.material as THREE.MeshBasicMaterial).opacity = lit * 0.75;
+        // At twice this it was one flat sheet of blue from kerb to kerb.
+        (wash.material as THREE.MeshBasicMaterial).opacity = lit * 0.3;
         wash.visible = lit > 0.02;
       }
       setHalos(car, lit);

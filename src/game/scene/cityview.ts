@@ -33,6 +33,7 @@ import { makeCar, CarPool, COP_BODY, trafficBody, setBrakeLights, setHalos } fro
 import { CityTrucks } from './trucks';
 import { RouteLines } from './routelines';
 import { carById, type CarBody } from '../cars';
+import { besides, Brakes, solidity } from './crowd';
 import { steerOf, type CityWorld, type InputState } from '../cityworld';
 import {
   STEP,
@@ -45,6 +46,7 @@ import {
   BLOOM_THRESHOLD,
   BLOOM_SCALE,
   TRUCK_COUNT,
+  CAR_WIDTH_WORLD,
 } from '../constants';
 
 const M = UNITS_PER_METRE;
@@ -159,6 +161,9 @@ export class CityView {
   /** Sky reflections for lacquered paint (#580), re-cut as the hour moves. */
   private envMap: THREE.Texture | null = null;
   private envCloud = 0;
+  private readonly brakes = new Brakes();
+  private warmed = false;
+  private carsFlagged = 0;
   private envAt = -99;
   private pmrem?: THREE.PMREMGenerator;
   private readonly shadowTmp = new THREE.Vector3();
@@ -958,7 +963,11 @@ export class CityView {
    * in light space, or the shadow edges crawl as the camera moves.
    */
   private shadows(): void {
-    if (++this.shadowFlagTick % 60 === 1) this.flagMeshes();
+    // At once for a car just built: drawn without its reflections first, its
+    // paint is compiled twice, and the second time is a second later in play.
+    const fresh = CarPool.built !== this.carsFlagged;
+    this.carsFlagged = CarPool.built;
+    if (++this.shadowFlagTick % 60 === 1 || fresh) this.flagMeshes();
     const dir = this.sunDir;
     const cam = this.camera;
     const fwd = cam.getWorldDirection(this.shadowTmp);
@@ -1143,7 +1152,9 @@ export class CityView {
 
     this.trafficCars.begin();
     for (const car of world.traffic.cars) {
-      this.trafficCars.place(car.x, car.y, car.z, car.colour, 1, 1, trafficBody(car)).rotation.y = car.heading;
+      const drawn = this.trafficCars.place(car.x, car.y, car.z, car.colour, 1, 1, trafficBody(car));
+      drawn.rotation.y = car.heading;
+      setBrakeLights(drawn, this.brakes.read(car, dt));
     }
     this.trafficCars.end();
     this.haulTrucks.update(world.trucks.cars);
@@ -1153,16 +1164,29 @@ export class CityView {
     // on (#177). Sorting the pool this way is cheaper than a second pool, and
     // it is the only thing the renderer needs to know about the role.
     let lit = 0;
+    const drawnCops: { x: number; y: number; z: number; heading: number }[] = [];
     for (const cop of world.police.cops) {
       if (cop.role !== 'patrol') continue;
       const unit = COP_UNITS[cop.kind];
-      this.copCars.place(cop.x, cop.y, cop.z, unit.colour, unit.scale, 1, COP_BODY[cop.kind]).rotation.y = cop.heading;
+      const drawn = this.copCars.place(cop.x, cop.y, cop.z, unit.colour, unit.scale, 1, COP_BODY[cop.kind]);
+      drawn.rotation.y = cop.heading;
+      setBrakeLights(drawn, this.brakes.read(cop, dt));
       lit++;
     }
     for (const cop of world.police.cops) {
       if (cop.role === 'patrol') continue;
       const unit = COP_UNITS[cop.kind];
-      this.copCars.place(cop.x, cop.y, cop.z, unit.colour, unit.scale, 1, COP_BODY[cop.kind]).rotation.y = cop.heading;
+      // Beside the car it is stopping and the unit in front, not in them.
+      const room = (1 + unit.scale) / 2;
+      let at: { x: number; z: number } = cop;
+      for (const other of [...drawnCops, world]) {
+        if (Math.abs(other.y - cop.y) > 2 * M) continue;
+        at = besides({ ...at, heading: cop.heading }, other, CAR_WIDTH_WORLD * 0.95 * room, CAR_WIDTH_WORLD * 1.8 * room);
+      }
+      drawnCops.push({ ...at, y: cop.y, heading: cop.heading });
+      const drawn = this.copCars.place(at.x, cop.y, at.z, unit.colour, unit.scale, 1, COP_BODY[cop.kind]);
+      drawn.rotation.y = cop.heading;
+      setBrakeLights(drawn, this.brakes.read(cop, dt));
     }
     // Parked cruisers come out of the same pool: they are cop cars, lightbars
     // and all, and a roadblock reads at distance because the lights do (#59).
@@ -1206,8 +1230,9 @@ export class CityView {
       for (const racer of world.race.field) {
         // A car taken out is its wreck now (#350), and the wreck is drawn.
         if (racer.out) continue;
-        this.rivalCars.place(racer.x, racer.y, racer.z, racer.rival.color, 1, 1, carById(racer.rival.carId).body).rotation.y =
-          racer.heading;
+        const drawn = this.rivalCars.place(racer.x, racer.y, racer.z, racer.rival.color, 1, 1, carById(racer.rival.carId).body);
+        drawn.rotation.y = racer.heading;
+        setBrakeLights(drawn, this.brakes.read(racer, dt));
       }
     }
     // The one running for it (#66), in their own colour and their own car's
@@ -1215,8 +1240,9 @@ export class CityView {
     const runner = world.claim.runner;
     if (runner) {
       const prize = carById(runner.rival.carId);
-      this.rivalCars.place(runner.x, runner.y, runner.z, prize.colour, prize.scale, 1, prize.body).rotation.y =
-        runner.heading;
+      const drawn = this.rivalCars.place(runner.x, runner.y, runner.z, prize.colour, prize.scale, 1, prize.body);
+      drawn.rotation.y = runner.heading;
+      setBrakeLights(drawn, this.brakes.read(runner, dt));
     }
     this.rivalCars.end();
 
@@ -1279,6 +1305,20 @@ export class CityView {
       this.camera.updateProjectionMatrix();
     }
 
+    // Nothing may stand between a player and the road, and the police live
+    // exactly where a chase camera does.
+    const eye = this.camera.position;
+    const seen = { x: world.x, y: world.y + 1.6 * M, z: world.z };
+    for (const pool of [this.trafficCars, this.copCars, this.wreckCars, this.rivalCars]) {
+      pool.seeThrough((car) => {
+        const k = car.scale.x;
+        return solidity(
+          { x: car.position.x, y: car.position.y, z: car.position.z, heading: car.rotation.y },
+          eye, seen, CAR_WIDTH_WORLD * 0.5 * k, CAR_WIDTH_WORLD * 0.42 * k, CAR_WIDTH_WORLD * 0.95 * k,
+        );
+      });
+    }
+
     const fog = this.scene.fog as THREE.Fog;
     fog.near = this.fogNear;
     fog.far = this.fogFar;
@@ -1290,9 +1330,65 @@ export class CityView {
     this.shadows();
     this.cull();
     this.samples.want(this.spec.samples);
+    if (!this.warmed) this.warm();
     this.renderer.render(this.scene, this.camera);
     if (!title) this.hud?.draw(world);
     this.stale = false;
+  }
+
+  /**
+   * Draw one of everything a drive brings on later, once, before the first
+   * frame anybody sees: a cruiser, its lights, a car in the way, a gate.
+   *
+   * A material's shader is compiled the first time it is drawn, which was in
+   * the middle of a race start or a pursuit. Drawn for real rather than with
+   * `renderer.compile`, because the program depends on the buffer it is drawn
+   * into and that is the effects' own.
+   */
+  private warm(): void {
+    this.warmed = true;
+    const pools = [this.trafficCars, this.copCars, this.wreckCars];
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(30 * M).add(this.camera.position);
+    for (const pool of pools) {
+      pool.begin();
+      // Two: one solid, and one as it is when it is in the way of the camera.
+      for (const thin of [false, true]) {
+        const car = pool.place(ahead.x, ahead.y, ahead.z, '#808080', 1, 1, 'saloon');
+        car.userData.thin = thin;
+        setBrakeLights(car, true);
+      }
+      pool.setNight(1);
+      pool.seeThrough((car) => (car.userData.thin ? 0.6 : 1));
+    }
+    // And whatever is waiting its turn: the gate, the route, rain, smoke.
+    const was: [THREE.Object3D, boolean, boolean][] = [];
+    const show = (o: THREE.Object3D) => {
+      was.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    };
+    for (const top of this.scene.children) if (top !== this.cityscape.group) top.traverse(show);
+    // The city is far too much to draw at once, so one thing in each material:
+    // the parts of it that cannot be seen from here have shaders of their own.
+    const materials = new Set<THREE.Material>();
+    this.cityscape.group.traverse((o) => {
+      const material = (o as THREE.Mesh).material;
+      if (!material || Array.isArray(material) || materials.has(material)) return;
+      materials.add(material);
+      for (let up: THREE.Object3D | null = o; up && up !== this.scene; up = up.parent) show(up);
+    });
+    this.flagMeshes();
+    this.renderer.render(this.scene, this.camera);
+    // Backwards, because a parent can be in there twice.
+    for (const [o, visible, culled] of was.reverse()) {
+      o.visible = visible;
+      o.frustumCulled = culled;
+    }
+    for (const pool of pools) {
+      pool.seeThrough(() => 1);
+      pool.begin();
+      pool.end();
+    }
   }
 
   /** A slow turn round the parked car, with the street going about its day. */

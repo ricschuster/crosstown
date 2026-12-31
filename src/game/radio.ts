@@ -298,6 +298,8 @@ export class Radio {
   /** Which line of each callout comes next, so a repeat is not the same words. */
   private readonly rotation = new Map<string, number>();
   private was: PursuitReport | null = null;
+  /** This pursuit ended with a bust, so it does not also end with an escape. */
+  private caught = false;
   /** The latest report, which is what `{car}` and `{colour}` are filled from. */
   private now: PursuitReport | null = null;
 
@@ -305,6 +307,7 @@ export class Radio {
   reset(): void {
     this.recent.length = 0;
     this.queue.length = 0;
+    this.caught = false;
     this.was = null;
   }
 
@@ -364,8 +367,17 @@ export class Radio {
     // The same car, a different colour, with a pursuit on (#338). The same car,
     // because driving off in a different one is a swap, not a respray.
     if (was.state !== 'clear' && now.car === was.car && now.colour !== was.colour) this.call('resprayed');
-    if (was.state !== 'clear' && now.state === 'clear') this.call('clear');
-    if (!was.busted && now.busted) this.call('busted');
+    if (was.state !== 'clear' && now.state === 'clear') {
+      // A bust stands the pursuit down as well, and nobody has lost anybody.
+      if (!this.caught) this.call('clear');
+      this.caught = false;
+    }
+    if (!was.busted && now.busted) {
+      // Whatever was still waiting to be said is about a chase that is over.
+      this.queue.length = 0;
+      this.caught = true;
+      this.call('busted');
+    }
     if (now.rival && now.rival !== was.rival) this.call('rivalReady');
   }
 

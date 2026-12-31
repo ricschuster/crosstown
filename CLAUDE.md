@@ -196,6 +196,8 @@ paragraph there and a line here, in the same PR.
   `Garage.seen`; the counts stay honest
 - The HUD and the menus are one design (#586) - `scene/hudstyle.ts`, mirrored in
   `style.css`; a message down the middle takes a place in a stack, not a height
+- Cars in the camera's way are drawn thin, and shaders are compiled in the
+  first frame - `scene/crowd.ts`, `CityView.warm`
 - Every map goes through `scene/mapping.ts` (#182) - `toMap`
 - Touch and gamepad are one reading, not a second control path (#89) - `held`,
   `TouchControls`, `gamepad.ts`; help text names controls with `controlName`
