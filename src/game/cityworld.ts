@@ -98,6 +98,7 @@ import {
   AMBUSH_RANGE,
   AMBUSH_REP,
   AMBUSH_CARS,
+  CAR_EVENTS_MAX,
   AMBUSH_RING,
   BURNOUT_TIME,
   BURNOUT_SPEED_FRAC,
@@ -150,6 +151,7 @@ import { eventsFor, type CarEvent } from './carevents';
 import { CityAmbush } from './cityambush';
 import { CityClaim } from './cityclaim';
 import { Story } from './story';
+import { FINALE_SEEN, Finale, type FinaleTotals } from './finale';
 import { Lessons } from './lessons';
 import { Radio } from './radio';
 import { NitroCounters, leftOfCentre, type NitroSource } from './nitrofill';
@@ -508,6 +510,8 @@ export class CityWorld {
   readonly radio = new Radio();
   /** The story's captions (#362), watched like the radio. */
   readonly story = new Story();
+  /** The card at the end of the ladder. */
+  readonly finale = new Finale();
   /** What a new player is told in the first minutes. Off until the front door turns it on. */
   readonly lessons = new Lessons();
   /** What has been refilling the nitrous lately, for the HUD (#351). */
@@ -653,6 +657,7 @@ export class CityWorld {
     for (const id of saved.story) this.story.seen.add(id);
     this.lessons.load(saved.lessons);
     this.beaten = saved.beaten;
+    this.oweFinale();
     if (saved.hurt) this.claim.hurt = { rank: saved.hurt[0], damage: saved.hurt[1] };
     this.drive(this.finds.car);
     this.spawn();
@@ -1133,6 +1138,31 @@ export class CityWorld {
       rivals: RIVALS.length,
       lastBeaten: this.beaten > 0 ? RIVALS[this.beaten - 1].name : null,
     });
+    // The end of the ladder stops the world the way BUSTED does. Not until the
+    // story has had its line, and not out from under anything still going on.
+    const quiet =
+      this.race.state === 'idle' &&
+      this.claim.state === 'idle' &&
+      this.ambush.state === 'idle' &&
+      this.police.state === 'clear' &&
+      !this.busted &&
+      !this.airborne &&
+      !this.canRecover &&
+      this.dunked <= 0 &&
+      this.cardLeft <= 0 &&
+      !this.story.talking;
+    const reading = this.finale.state === 'up';
+    if (this.finale.update(dt, quiet, confirmPressed)) {
+      this.speed = 0;
+      this.persist(dt);
+      return;
+    }
+    if (reading) {
+      // Read, and kept now: the same press must not also start a race.
+      this.story.seen.add(FINALE_SEEN);
+      this.save();
+      return;
+    }
     this.lessons.update(dt, {
       speedFrac: Math.abs(this.speed) / REFERENCE_TOP_SPEED,
       steering: input.left || input.right,
@@ -1204,6 +1234,8 @@ export class CityWorld {
       this.recover();
     } else if (
       (confirmPressed || burnedIn) &&
+      // Nor from under BUSTED, which would call the race off as it began.
+      !this.busted &&
       this.race.state === 'idle' &&
       this.ambush.state === 'idle' &&
       // Not from under the water. The start line is beside the river, and a
@@ -1648,6 +1680,28 @@ export class CityWorld {
     this.rep.award('claim', this.level);
     this.finds.claim(rival.carId);
     this.savedAt = -1;
+    this.oweFinale();
+  }
+
+  /** The end card, once the ladder is cleared and until it has been read. */
+  private oweFinale(): void {
+    if (this.beaten >= RIVALS.length && !this.story.seen.has(FINALE_SEEN)) this.finale.owe();
+  }
+
+  /** What the end card counts, all of it from what is saved. */
+  get finaleTotals(): FinaleTotals {
+    const { smashed, billboards, clockedCount, cameras } = this.collectibles;
+    return {
+      rivals: RIVALS.length,
+      rep: Math.round(this.rep.total),
+      cars: [this.finds.owned.size, CARS.length],
+      boards: [smashed.size, billboards.length],
+      cameras: [clockedCount, cameras.length],
+      events: [
+        [...this.results.values()].filter((place) => place === 1).length,
+        CARS.length * Math.min(CAR_EVENTS_MAX, this.city.routes.length),
+      ],
+    };
   }
 
   /**

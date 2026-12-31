@@ -322,6 +322,13 @@ over everything else confirm can mean, and puts the car on the *nearest* road
 keeping heat, damage and any running event - which is what stops a free reset
 being a way out of a pursuit.
 
+**The ladder ends once.** Claiming the last rival owes the player a card
+(`finale.ts`, drawn by `scene/finalecard.ts`), which goes up when the story has
+said its line and nothing is still going on, stops the world the way BUSTED
+does, and closes on confirm. What is saved is that it was *read*, among the
+story's moments, so a reload before then shows it again. A scripted run past the
+last claim has to press confirm or it stands still.
+
 **A ladder rival is two fights** (issue #66). Winning the race pays and
 nothing else: the rival runs, and the ladder does not move until you have
 caught the car and wrecked it. The runner is a `GraphCar` choosing junctions,

@@ -51,6 +51,11 @@ export class Story {
   private was: StorySnapshot | null = null;
   private sinceShown = STORY_GAP;
 
+  /** Is there a line up, or one waiting to go up? */
+  get talking(): boolean {
+    return this.current !== null || this.queue.length > 0;
+  }
+
   update(dt: number, now: StorySnapshot): void {
     if (this.current) {
       this.current.left -= dt;
