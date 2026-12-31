@@ -250,6 +250,17 @@ to anyone, which end at the finish, and the next rival races you from a line
 of their own (`CityWorld.rivalRoute`) that only exists once `challengeReady`.
 Only a rival race calls the police at the lights and ends in the claim.
 
+**Difficulty is a few factors on an event, in one file.** `difficulty.ts` holds
+what Relaxed, Normal and Hard scale: the field's pace, a speed run's target, the
+runner's pace and toughness, and the heat and pace of the police in a race.
+Normal is one everywhere, so `constants.ts` stays the tuning and every probe and
+playtest measures it; tune there, not here. The world is handed the setting
+(`CityWorldOptions.difficulty`, then `main.ts` on every change) and an event
+copies its terms when it begins, so a change waits for the next one. It is a
+setting and not part of the save, and it never touches Rep. The safety net is
+in the same file: a rival who keeps winning holds back a little (`easeFor`)
+and draws one heat level less, capped, not on Hard, and the HUD always says so.
+
 **Collectibles are city data, and the collection is not** (issue #93).
 Where the billboards and speed cameras stand is written down in
 `city/foundplaces.ts`; `collectibles.ts` owns the half that belongs to a

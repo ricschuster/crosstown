@@ -50,6 +50,7 @@ export function menuAction(key: string, shift = false): MenuAction | null {
 const TITLES: Record<ScreenId, string> = {
   title: 'CROSSTOWN',
   pause: 'PAUSED',
+  newgame: 'DIFFICULTY',
   settings: 'SETTINGS',
   controls: 'CONTROLS',
   reset: 'RESET SAVE',
@@ -283,7 +284,8 @@ export class FrontDoor {
       list.append(line);
     });
     card.append(list);
-    const note = make('p', 'note', this.note);
+    const about = this.menu.rows()[this.menu.cursor]?.about ?? '';
+    const note = make('p', this.note ? 'note' : 'note about', this.note || about);
     note.setAttribute('role', 'status');
     card.append(note);
 

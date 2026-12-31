@@ -26,6 +26,7 @@ import { slopeSpeed } from './slope';
 import type { CityRoute } from './city/types';
 import { RIVALS, type Rival } from './rivals';
 import { CARS } from './cars';
+import { NORMAL_TERMS, type Terms } from './difficulty';
 
 /**
  * A race in Kestrel Bay (#70).
@@ -176,6 +177,9 @@ export class CityRace {
    */
   ladder = false;
 
+  /** What this event is run at (`difficulty.ts`), from the moment it begins. */
+  terms: Readonly<Terms> = NORMAL_TERMS;
+
   countdown = 0;
   /** Laps completed. */
   lap = 0;
@@ -261,7 +265,7 @@ export class CityRace {
   get targetAverage(): number {
     const challenge = this.challenge;
     if (!this.isSpeedRun || !challenge) return 0;
-    return SPEEDRUN_TARGET + SPEEDRUN_TARGET_PER_DIFFICULTY * challenge.difficulty;
+    return (SPEEDRUN_TARGET + SPEEDRUN_TARGET_PER_DIFFICULTY * challenge.difficulty) * this.terms.target;
   }
 
   /** How far round one lap each gate is. */
@@ -274,7 +278,8 @@ export class CityRace {
    * Line up for a lap of `route` against `rival`: a rival's race when
    * `ladder`, and otherwise an ordinary one with `rival` as the pace (#419).
    */
-  begin(route: CityRoute, rival: Rival, ladder = true): void {
+  begin(route: CityRoute, rival: Rival, ladder = true, terms: Readonly<Terms> = NORMAL_TERMS): void {
+    this.terms = terms;
     this.route = route;
     this.ladder = ladder;
     this.state = 'countdown';
@@ -452,6 +457,7 @@ export class CityRace {
     const hill = slopeSpeed(routeGradeAt(route, car.dist));
     const pace =
       base *
+      this.terms.field *
       hill *
       (1 + FIELD_WOBBLE * Math.sin(this.elapsed * car.rate + car.phase)) *
       (car.shaken > 0 ? FIELD_SHAKEN_PACE : 1);

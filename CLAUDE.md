@@ -169,6 +169,8 @@ paragraph there and a line here, in the same PR.
 - Rep is one currency and its own module (#64) - `rep.ts`
 - The ladder is a price, not a queue (#91, #419) - `rivals.ts`,
   `CityWorld.rivalRoute`
+- Difficulty scales an event, fixed when it starts; Normal is the tuning itself -
+  `difficulty.ts`, `easeFor`
 - A ladder rival is two fights: the race, then catching and wrecking the
   runner (#66); claiming does not put you in the car
 - The ladder ends once, with a card the save remembers was read - `finale.ts`

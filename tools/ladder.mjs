@@ -20,6 +20,7 @@
 // Usage:
 //   npm run ladder                       # an expert (0.85), seed 1
 //   npm run ladder -- --skill 0.6 --seed 3 --hours 12 --tries 8
+//   npm run ladder -- --skill 0.6 --difficulty relaxed   # or normal, hard
 import { createServer } from 'vite';
 import { worldFactory } from './freshworld.mjs';
 import { driveRoute } from './citydriver.mjs';
@@ -35,6 +36,10 @@ const HOURS = flag('--hours', 12);
 /** Goes at one rival before calling them unbeatable for this driver. */
 const TRIES = flag('--tries', 8);
 
+const named = process.argv.indexOf('--difficulty');
+const DIFFICULTY = named === -1 ? 'normal' : process.argv[named + 1];
+if (!['relaxed', 'normal', 'hard'].includes(DIFFICULTY)) throw new Error(`no difficulty called ${DIFFICULTY}`);
+
 const server = await createServer({
   appType: 'custom',
   server: { middlewareMode: true, ws: false, hmr: false },
@@ -47,7 +52,7 @@ const { CARS } = await server.ssrLoadModule('/src/game/cars.ts');
 const { routeTo } = await server.ssrLoadModule('/src/game/city/navigate.ts');
 
 const NONE = { left: false, right: false, up: false, down: false, confirm: false, nitro: false };
-const world = freshWorld({ drift: false, fieldBodies: !process.argv.includes('--ghost') });
+const world = freshWorld({ drift: false, difficulty: DIFFICULTY, fieldBodies: !process.argv.includes('--ghost') });
 let clock = 0;
 let busts = 0;
 let cards = 0;
@@ -137,7 +142,7 @@ function settle() {
   while (world.busted) world.step(K.STEP, NONE);
 }
 
-console.log(`THE LADDER, FROM NOTHING - driver ${SKILL}, seed ${SEED}\n`);
+console.log(`THE LADDER, FROM NOTHING - driver ${SKILL}, seed ${SEED}, ${DIFFICULTY}\n`);
 const rows = [];
 let blocked = null;
 let grind = 0;

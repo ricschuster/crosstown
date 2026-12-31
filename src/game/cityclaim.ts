@@ -27,6 +27,7 @@ import { impactDamage, touching, WRECKED } from './impact';
 import type { CityGrid } from './city/grid';
 import type { City, CityRoad } from './city/types';
 import type { Rival } from './rivals';
+import { NORMAL_TERMS, type Terms } from './difficulty';
 import type { Rammer } from './impact';
 
 /**
@@ -71,6 +72,8 @@ export class CityClaim {
    */
   hurt: { rank: number; damage: number } | null = null;
   private sinceHit = Infinity;
+  /** The race's own (`difficulty.ts`): the two halves are one event. */
+  private terms: Readonly<Terms> = NORMAL_TERMS;
 
   constructor(
     private readonly city: City,
@@ -89,7 +92,12 @@ export class CityClaim {
    * chase begins where the race ended, not with a two-hundred-metre head start
    * that has to be closed before anything can happen.
    */
-  begin(rival: Rival, at: Rammer, onRoad: CityRoad | null = null): boolean {
+  begin(
+    rival: Rival,
+    at: Rammer,
+    onRoad: CityRoad | null = null,
+    terms: Readonly<Terms> = NORMAL_TERMS,
+  ): boolean {
     // Not a stub, where there is a choice. Where there is not, any road: the
     // quay loop at Sablet Wharf (#451) is laid in thirty-metre pieces, shorter
     // than twice its own width, and with none to choose from the rival who had
@@ -142,6 +150,7 @@ export class CityClaim {
     runner.speed = pace;
 
     this.runner = runner;
+    this.terms = terms;
     this.rival = rival;
     this.state = 'running';
     this.left = CLAIM_TIME;
@@ -184,6 +193,7 @@ export class CityClaim {
     const pace =
       maxSpeed *
       (CLAIM_SPEED + CLAIM_SPEED_PER_DIFFICULTY * runner.rival.difficulty) *
+      this.terms.runner *
       (1 - CLAIM_EASE * shaken) *
       (1 - CLAIM_LIMP * runner.damage) *
       (runner.shredded > 0 ? SHRED_SPEED_FRAC : 1);
@@ -209,7 +219,7 @@ export class CityClaim {
     if (this.sinceHit >= CLAIM_HIT_GAP && touching(player, runner)) {
       const force = impactDamage(player, runner, maxSpeed, this.grid, CLAIM_TOUGHNESS);
       if (force > 0) {
-        const hurt = Math.max(CLAIM_HIT_MIN, force) / (1 + CLAIM_HARDER * runner.rival.difficulty);
+        const hurt = (this.terms.hits * Math.max(CLAIM_HIT_MIN, force)) / (1 + CLAIM_HARDER * runner.rival.difficulty);
         runner.damage = Math.min(1, runner.damage + hurt);
         // Knocked on ahead, so a hit parts the two cars instead of driving
         // one through the other, and there is something to line up again.
