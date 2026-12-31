@@ -40,6 +40,10 @@ Driving and pursuit:
   route is bad"
 - `npm run playthrough` - report: the whole game at every level, through the
   only driver with the skill model (`patrol` and `endings` drive perfectly)
+- `npm run ladder` - report: one new save played from nothing up the ladder,
+  driving to every start line, race, chase and repair; says where it stops and
+  exits non-zero if that is short of the tenth rival. Several minutes; the
+  driver is slower than a person, so its failures are a ceiling on difficulty
 - `npm run pace` - guard: an undamaged car outruns every heat level
 - `npm run endings` - report: busted / escaped / neither per heat level; watch
   "neither"
