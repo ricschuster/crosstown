@@ -85,6 +85,7 @@ export class GameAudio {
   private pulling: Voice | null = null;
   private coasting: Voice | null = null;
   private wind: Voice | null = null;
+  private rain: Voice | null = null;
   private road: Voice | null = null;
   private grit: Voice | null = null;
   private squeal: Voice | null = null;
@@ -135,6 +136,7 @@ export class GameAudio {
     const { speed, squeal } = heard;
     const boost = heard.boosting ? on : 0;
     if (this.wind) this.turn(this.wind, t, on * speed ** 2 * 0.2, 1, 500 + 1900 * speed);
+    if (this.rain) this.turn(this.rain, t, on * heard.rain * 0.14, 1);
     if (this.road) this.turn(this.road, t, on * (heard.spinning ? 0 : 1) * Math.min(1, speed * 3) * 0.2, 1, 130 + 260 * speed);
     if (this.grit) this.turn(this.grit, t, on * heard.grit * 0.5, 0.75 + 0.5 * speed);
     if (this.squeal) {
@@ -238,6 +240,7 @@ export class GameAudio {
 
     const noise = this.buffer('noise', () => noiseLoop(ctx.sampleRate));
     this.wind = this.loop(noise, 'bandpass', 900, 0.5);
+    this.rain = this.loop(noise, 'highpass', 3400, 0.5, 1.4);
     this.road = this.loop(noise, 'lowpass', 200, 0.8, 0.7);
     this.rush = this.loop(noise, 'bandpass', 2200, 0.8, 1.2);
     this.grit = this.loop(this.buffer('grit', () => gritLoop(ctx.sampleRate)), 'lowpass', 4200, 0.7);
